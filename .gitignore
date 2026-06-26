@@ -1,0 +1,85 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+eggs/
+.eggs/
+lib/
+lib64/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.manifest
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+ENV/
+.env
+*.env
+
+# Jupyter Notebooks
+.ipynb_checkpoints/
+*.ipynb
+
+# PyTorch / Modelos
+checkpoints/
+*.pth
+*.pt
+*.ckpt
+
+# Datos y datasets (son pesados y se descargan con roboflow_download.py)
+dataset/
+_roboflow_download/
+
+# Resultados y logs generados durante el entrenamiento
+results/
+logs/
+
+# Carpeta de test manual
+test_model/
+
+# IDEs y editores
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Pytest y coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+
+# MyPy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Roboflow API key (¡NUNCA subir claves!)
+# Asegúrate de que config.py no contenga tu clave real
+# Usa variables de entorno: ROBOFLOW_API_KEY
+
+# Streamlit
+.streamlit/
+
+# Archivos temporales de Windows
+*.tmp
+*.bak
+Thumbs.db
+
+# Distribución
+*.spec
