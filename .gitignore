@@ -30,19 +30,11 @@ ENV/
 .ipynb_checkpoints/
 *.ipynb
 
-# PyTorch / Modelos
-checkpoints/
-*.pth
-*.pt
-*.ckpt
 
 # Datos y datasets (son pesados y se descargan con roboflow_download.py)
 dataset/
 _roboflow_download/
 
-# Resultados y logs generados durante el entrenamiento
-results/
-logs/
 
 # Carpeta de test manual
 test_model/
