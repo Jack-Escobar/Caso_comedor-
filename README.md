@@ -45,7 +45,11 @@ Proyecto de investigación — Universidad Nacional del Centro del Perú (UNCP).
 
 ## 🎯 Descripción
 
-Este proyecto implementa un sistema de visión computacional para estimar el **porcentaje de desperdicio alimentario** en el comedor universitario de la UNCP. El modelo recibe fotografías de charolas y produce una máscara de segmentación semántica que identifica los ingredientes restantes:
+Este proyecto implementa un sistema de visión computacional para estimar el **porcentaje de desperdicio alimentario** en el comedor universitario de la UNCP. El modelo recibe fotografías de charolas y produce una máscara de segmentación semántica que identifica los ingredientes restantes.
+
+**✨ Arquitectura Dinámica Multi-Versión**: El repositorio soporta entrenar y cargar múltiples modelos con diferentes configuraciones de clases de manera simultánea. La aplicación Streamlit se reconfigura de forma automática leyendo un archivo `.json` de metadatos asociado a cada checkpoint.
+
+Ejemplo de la configuración base actual (v2):
 
 | Clase | Descripción |
 |-------|-------------|
@@ -55,7 +59,7 @@ Este proyecto implementa un sistema de visión computacional para estimar el **p
 | `pollo` | Restos de pollo |
 | `salsa` | Restos de salsa |
 
-Con estas máscaras se calcula qué porcentaje del área total del plato está ocupado por comida, estimando así el nivel de desperdicio.
+Con estas máscaras se calcula qué porcentaje del área total del plato está ocupado por comida (basado en la suma de ingredientes), estimando así el nivel de desperdicio.
 
 ---
 
@@ -91,7 +95,7 @@ Imagen de charola (256×256)
 Caso_comedor_U/
 │
 ├── .env.example                # 🔑 Plantilla de variables de entorno (copiar → .env)
-├── config.py                   # ⚙️  Configuración global (rutas, hiperparámetros, clases)
+├── config.py                   # ⚙️  Configuración global dinámica
 ├── train.py                    # 🏋️  Script principal de entrenamiento
 ├── evaluate.py                 # 📊  Evaluación final sobre el conjunto test
 ├── roboflow_download.py        # ⬇️  Descarga y conversión del dataset desde Roboflow
@@ -104,26 +108,27 @@ Caso_comedor_U/
 │   ├── utils.py                #     Checkpoints, logging CSV, visualizaciones
 │   └── metrics.py              #     Pixel Accuracy, IoU, Dice, DPA
 │
-├── app/                        # 🌐  Aplicación web Streamlit
-│   ├── main.py                 #     Interfaz principal (4 pestañas)
-│   └── inference.py            #     Carga del modelo y pipeline de inferencia
+├── app/                        # 🌐  Aplicación web Streamlit dinámica
+│   ├── main.py                 #     Interfaz principal adaptativa (4 pestañas)
+│   └── inference.py            #     Carga del modelo, metadatos y preprocesamiento
 │
 ├── docs/                       # 📚  Documentación adicional
 │   └── analisis_viabilidad.md  #     Análisis de viabilidad técnica
 │
-├── checkpoints/                # 💾  Pesos del modelo entrenado (incluidos en el repo)
+├── checkpoints/                # 💾  Pesos del modelo entrenado y sus metadatos
 │   ├── best_model.pth          #     Mejor modelo v2 (mIoU validación)
-│   ├── last_model.pth          #     Último epoch v2
-│   ├── best_model_v1.pth       #     Mejor modelo v1 (referencia histórica)
-│   └── last_model_v1.pth       #     Último epoch v1 (referencia histórica)
+│   ├── best_model.json         #     Metadatos auto-generados para v2
+│   ├── best_model_v1.pth       #     Referencia histórica v1
+│   ├── best_model_v1.json      #     Metadatos para v1
+│   └── v3_experimento/         #     (Ejemplo de directorio versionado auto-generado)
 │
-├── logs/                       # 📈  Métricas de entrenamiento por época
-│   ├── training_log.csv        #     Log completo v2 (50 épocas)
+├── logs/                       # 📈  Métricas de entrenamiento (subdivididas por versión)
+│   ├── training_log.csv        #     Log completo v2
 │   └── training_log_v1.csv     #     Log histórico v1
 │
-├── results/                    # 🖼️  Visualizaciones generadas durante el entrenamiento
+├── results/                    # 🖼️  Visualizaciones (subdivididas por versión)
 │   ├── training_curves.png     #     Curvas de loss/métricas v2
-│   ├── pred_epoch*_val.png     #     Predicciones por época v2 (cada 5 épocas)
+│   ├── pred_epoch*_val.png     #     Predicciones por época v2
 │   └── resultados_v1/          #     Resultados históricos v1
 │
 └── dataset/                    # 🗂️  Dataset (NO incluido — descargar con roboflow_download.py)
@@ -191,9 +196,9 @@ pip install -r requirements.txt
 
 ---
 
-## 🔑 Configuración de credenciales
+## 🔑 Configuración de credenciales y versiones
 
-Las credenciales de Roboflow se gestionan mediante variables de entorno. **Nunca** deben escribirse directamente en el código fuente ni subirse al repositorio.
+Las credenciales de Roboflow y la versión de entrenamiento se gestionan mediante variables de entorno. **Nunca** deben escribirse directamente en el código fuente ni subirse al repositorio.
 
 ### Paso 1 — Crear el archivo `.env`
 
@@ -212,8 +217,13 @@ ROBOFLOW_API_KEY=tu_clave_real_aqui
 ROBOFLOW_WORKSPACE=tu_workspace_slug
 ROBOFLOW_PROJECT=tu_proyecto
 ROBOFLOW_VERSION=2
+
+# (Opcional) Define una versión para aislar tu entrenamiento:
+MODEL_VERSION=v3_experimento
 ```
 
+> **Nota sobre `MODEL_VERSION`**: Al definir esta variable, el script `train.py` guardará automáticamente los checkpoints (y sus JSON), logs y resultados en subdirectorios aislados (ej. `checkpoints/v3_experimento/`). Si la dejas vacía, usará la raíz para mantener la compatibilidad hacia atrás.
+>
 > **Seguridad**: El archivo `.env` está en `.gitignore` y nunca se sube a Git. Solo el archivo `.env.example` (con placeholders) es parte del repositorio.
 
 ---
@@ -281,12 +291,12 @@ Abre `http://localhost:8501`. La app incluye 4 pestañas:
 
 | Pestaña | Descripción |
 |---------|-------------|
-| 🔍 **Probar Modelo** | Sube una imagen → máscara predicha + % de comida |
-| 📈 **Curvas de Entrenamiento** | Gráfica interactiva de loss/métricas + tabla CSV |
-| 🎞️ **Evolución por Época** | Slider para ver predicciones epoch a epoch |
-| 📊 **Métricas Detalladas** | Gráficas por fase y estadísticas comparativas |
+| 🔍 **Probar Modelo** | Sube una imagen → máscara predicha + % de comida. Leyenda dinámica. |
+| 📈 **Curvas de Entrenamiento** | Gráfica interactiva de loss/métricas + tabla CSV de la versión activa. |
+| 🎞️ **Evolución por Época** | Slider para ver predicciones epoch a epoch aisladas de la versión seleccionada. |
+| 📊 **Métricas Detalladas** | Gráficas por fase y estadísticas comparativas precisas. |
 
-Desde el **sidebar** puedes cambiar entre `best_model.pth` y `last_model.pth` en tiempo real.
+Desde el **sidebar** puedes explorar todos los modelos disponibles en la carpeta `checkpoints/` (incluyendo subdirectorios). Al seleccionar uno, toda la interfaz, los colores, clases y gráficas se **adaptan automáticamente** usando los metadatos `.json` del modelo.
 
 ---
 

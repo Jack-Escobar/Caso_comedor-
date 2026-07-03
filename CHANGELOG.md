@@ -5,6 +5,18 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
 ---
 
+## [2.1.0] — 2026-07-03
+
+### Añadido
+- **Arquitectura Multi-Modelo y Multi-Clase**: La aplicación Streamlit y los scripts de inferencia ahora soportan cargar modelos con arquitecturas de clases completamente diferentes sin requerir cambios en el código.
+- **Metadatos auto-generados (`.json`)**: El script `train.py` ahora genera un archivo `.json` de metadatos (clases, colores, rutas de logs) de forma automática junto con cada checkpoint (`.pth`). Se crearon retrospectivamente los JSON para los modelos de las versiones 1.0.0 y 2.0.0.
+- **Organización por carpetas versionadas**: Añadida la variable `MODEL_VERSION` al `.env` para organizar automáticamente los checkpoints, logs y resultados generados por cada entrenamiento en subdirectorios aislados (ej. `checkpoints/v3_experimento/`).
+
+### Modificado
+- **`app/inference.py`**: Refactorización completa. Implementado el descubrimiento recursivo de checkpoints y la carga dinámica de metadatos.
+- **`app/main.py`**: Toda la interfaz web es ahora dinámica. La leyenda, las tarjetas de métricas, y las pestañas de gráficas evolucionan y se adaptan al archivo de metadatos asociado al modelo seleccionado.
+- **`src/utils.py`**: Actualizado `save_checkpoint` para automatizar la generación de los archivos JSON.
+
 ## [2.0.0] — 2026-07-02
 
 ### Añadido

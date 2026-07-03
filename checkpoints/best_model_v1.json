@@ -1,0 +1,17 @@
+{
+    "model_name": "Smaller U-Net v1 (histórico) — Comedor UNCP",
+    "version": "1.0",
+    "architecture": "Unet",
+    "encoder": "mobilenet_v2",
+    "num_classes": 4,
+    "class_names": ["charola", "comida", "plato", "vaso"],
+    "food_classes": ["comida"],
+    "colors": [
+        [ 50,  50,  50],
+        [249, 115,  22],
+        [ 56, 189, 248],
+        [ 34, 197,  94]
+    ],
+    "results_dir": "results/resultados_v1",
+    "log_csv": "logs/training_log_v1.csv"
+}

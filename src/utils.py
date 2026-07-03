@@ -4,6 +4,7 @@ Checkpoints, visualización de predicciones, logging y reproducibilidad.
 Estimación de Desperdicio Alimentario — Comedor UNCP
 """
 
+import json
 import os
 import sys
 import random
@@ -46,6 +47,44 @@ def set_seed(seed: int = config.SEED):
 # CHECKPOINTS
 # ============================================================
 
+def save_model_metadata(filename: str = "best_model.pth") -> str:
+    """
+    Guarda un archivo JSON con los metadatos del modelo junto al checkpoint.
+    Lee la configuración activa de ``config`` en el momento del guardado.
+
+    Args:
+        filename: Nombre del archivo .pth (se usa la misma base para el .json).
+
+    Returns:
+        Ruta absoluta del archivo JSON generado.
+    """
+    # Rutas relativas al BASE_DIR para portabilidad
+    results_rel = os.path.relpath(config.RESULTS_DIR, config.BASE_DIR).replace("\\", "/")
+    log_rel     = os.path.relpath(
+        os.path.join(config.LOGS_DIR, "training_log.csv"), config.BASE_DIR
+    ).replace("\\", "/")
+
+    metadata = {
+        "model_name"  : f"Smaller U-Net {config.MODEL_VERSION or 'latest'} — Comedor UNCP",
+        "version"     : config.MODEL_VERSION or "latest",
+        "architecture": config.ARCHITECTURE,
+        "encoder"     : config.ENCODER_NAME,
+        "num_classes" : config.NUM_CLASSES,
+        "class_names" : config.CLASS_NAMES,
+        "food_classes": config.FOOD_CLASSES,
+        "colors"      : config.CLASS_COLORS,
+        "results_dir" : results_rel,
+        "log_csv"     : log_rel,
+    }
+
+    json_name = os.path.splitext(filename)[0] + ".json"
+    json_path = os.path.join(config.CHECKPOINTS_DIR, json_name)
+    with open(json_path, "w", encoding="utf-8") as f:
+        json.dump(metadata, f, indent=4, ensure_ascii=False)
+    print(f"[Metadata]   Guardada en: {json_path}")
+    return json_path
+
+
 def save_checkpoint(
     model: torch.nn.Module,
     optimizer: torch.optim.Optimizer,
@@ -55,6 +94,7 @@ def save_checkpoint(
 ):
     """
     Guarda el estado del modelo y del optimizador.
+    Genera automáticamente el archivo de metadatos ``.json`` junto al ``.pth``.
 
     Args:
         model    : El modelo U-Net.
@@ -72,6 +112,7 @@ def save_checkpoint(
     }
     torch.save(state, path)
     print(f"[Checkpoint] Guardado en: {path} (época {epoch})")
+    save_model_metadata(filename)
 
 
 def load_checkpoint(
@@ -148,14 +189,8 @@ class MetricsLogger:
 # VISUALIZACIÓN DE PREDICCIONES
 # ============================================================
 
-# Paleta de colores por clase
-CLASS_COLORS = [
-    [30,  30,  30],   # 0: fondo — gris oscuro
-    [240, 240, 240],  # 1: arroz — blanco/crema
-    [230, 190,  80],  # 2: papa — amarillo ocre
-    [180, 110,  60],  # 3: pollo — marrón/carne
-    [220,  60,  50],  # 4: salsa — rojo/naranja
-]
+# Paleta de colores por clase — fuente única en config.py
+CLASS_COLORS = config.CLASS_COLORS
 
 
 def mask_to_rgb(mask: np.ndarray) -> np.ndarray:
