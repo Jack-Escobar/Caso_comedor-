@@ -1,0 +1,39 @@
+# Changelog
+
+Todos los cambios notables del proyecto se documentan aquí.  
+Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
+
+---
+
+## [2.0.0] — 2026-07-02
+
+### Añadido
+- **Modelos entrenados versionados**: Los pesos `best_model.pth` y `last_model.pth` (v2) ahora están incluidos en el repositorio para facilitar la reproducibilidad.
+- **Resultados completos versionados**: Visualizaciones de predicción por época (`results/pred_epoch*_val.png`) y curvas de entrenamiento (`results/training_curves.png`) incluidas en el repositorio.
+- **Archivo `.env.example`**: Plantilla de variables de entorno para gestionar credenciales de Roboflow de forma segura.
+- **`python-dotenv`** añadido a `requirements.txt` para carga automática de `.env`.
+- **`CHANGELOG.md`**: Este archivo de historial de cambios.
+- **`CONTRIBUTING.md`**: Guía de contribución al proyecto.
+
+### Modificado
+- **`config.py`**: Las credenciales de Roboflow (`ROBOFLOW_API_KEY`, `ROBOFLOW_WORKSPACE`, `ROBOFLOW_PROJECT`, `ROBOFLOW_VERSION`) se leen ahora desde variables de entorno en lugar de estar codificadas directamente. **Las claves hardcodeadas han sido eliminadas del código fuente.**
+- **`roboflow_download.py`**: Validación actualizada para detectar credenciales vacías (flujo `.env`) en lugar del patrón `TU_`.
+- **`README.md`**: Refactorización completa con estándares GitHub: badges, diagrama de arquitectura, sección de modelos entrenados, guía de credenciales seguras, tabla de resultados actualizada, y estructura del repositorio revisada.
+- **`requirements.txt`**: Dependencias reorganizadas por categoría y `python-dotenv` añadido.
+
+### Seguridad
+- La API Key de Roboflow ya no aparece en ningún archivo del repositorio. Fue movida a variables de entorno (`.env`, ignorado por `.gitignore`).
+
+---
+
+## [1.0.0] — 2026-07-01
+
+### Añadido
+- Arquitectura *Smaller U-Net* con encoder MobileNetV2 preentrenado en ImageNet.
+- 5 clases de segmentación: `fondo`, `arroz`, `papa`, `pollo`, `salsa`.
+- Pipeline completo: descarga Roboflow → entrenamiento → evaluación → app Streamlit.
+- Métricas implementadas: Pixel Accuracy, mIoU, Dice Score, DPA.
+- Aplicación web Streamlit con 4 pestañas de visualización.
+- Log de entrenamiento CSV por época (`logs/training_log_v1.csv`).
+- Visualizaciones de predicción cada 5 épocas durante el entrenamiento.
+- Primeros modelos entrenados: `best_model_v1.pth`, `last_model_v1.pth`.

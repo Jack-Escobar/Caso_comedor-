@@ -26,10 +26,11 @@ from src.model import build_model
 # COLORES POR CLASE (igual que utils.py)
 # ============================================================
 CLASS_COLORS = [
-    [30,  30,  30],   # 0: charola  — gris oscuro
-    [255, 140,  0],   # 1: comida   — naranja
-    [100, 150, 255],  # 2: plato    — azul claro
-    [100, 255, 150],  # 3: vaso     — verde claro
+    [30,  30,  30],   # 0: fondo — gris oscuro
+    [240, 240, 240],  # 1: arroz — blanco/crema
+    [230, 190,  80],  # 2: papa — amarillo ocre
+    [180, 110,  60],  # 3: pollo — marrón/carne
+    [220,  60,  50],  # 4: salsa — rojo/naranja
 ]
 
 
@@ -153,15 +154,10 @@ def run_inference(
             "pct_total": round(100.0 * n_pixels / total_pixels, 2),
         }
 
-    # ── % de comida relativo al área del plato ──
-    n_plato  = stats.get("plato",  {}).get("pixels", 0)
-    n_comida = stats.get("comida", {}).get("pixels", 0)
-    if n_plato + n_comida > 0:
-        stats["pct_comida_en_plato"] = round(
-            100.0 * n_comida / (n_plato + n_comida), 2
-        )
-    else:
-        stats["pct_comida_en_plato"] = 0.0
+    # ── Suma del porcentaje de todos los ingredientes ──
+    ingredientes = ["arroz", "papa", "pollo", "salsa"]
+    pct_comida = sum(stats.get(ing, {}).get("pct_total", 0.0) for ing in ingredientes)
+    stats["pct_comida"] = round(pct_comida, 2)
 
     return pred_mask, overlay, stats
 

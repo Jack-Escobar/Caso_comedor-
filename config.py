@@ -2,10 +2,19 @@
 config.py — Configuración global del proyecto
 Smaller U-Net con encoder MobileNetV2
 Estimación de Desperdicio Alimentario — Comedor UNCP
+
+Las credenciales de Roboflow se cargan desde variables de entorno
+(archivo .env en la raíz del proyecto). Copiar .env.example → .env
+y rellenar con los valores reales ANTES de ejecutar
+roboflow_download.py.
 """
 
 import os
 import torch
+from dotenv import load_dotenv
+
+# Cargar variables de entorno desde .env (si existe)
+load_dotenv()
 
 # ============================================================
 # RUTAS DEL PROYECTO
@@ -31,31 +40,33 @@ for _dir in [CHECKPOINTS_DIR, LOGS_DIR, RESULTS_DIR]:
 # ============================================================
 # CLASES DE SEGMENTACIÓN
 # ============================================================
-# 0 → Fondo / Charola / Cubiertos
-# 1 → Sobras de Comida (desperdicio)
-NUM_CLASSES = 4
-CLASS_NAMES = ["charola", "comida", "plato", "vaso"]
+# 0 → Fondo / Plato vacío / No-ingrediente
+# 1 → Arroz
+# 2 → Papa
+# 3 → Pollo
+# 4 → Salsa
+NUM_CLASSES = 5
+CLASS_NAMES = ["fondo", "arroz", "papa", "pollo", "salsa"]
 
 # Pesos de clase para pérdida ponderada (ajustar si hay desbalance severo)
-# Si la clase "comida" es minoritaria, aumentar su peso.
-CLASS_WEIGHTS = [1.2, 1.0, 1.5, 1.5]  # [Fondo, Comida]
+CLASS_WEIGHTS = [1.0, 1.0, 1.0, 1.0, 1.0]
 
 # ============================================================
 # MODELO — SMALLER U-NET CON ENCODER MOBILENETV2
 # ============================================================
-ENCODER_NAME       = "mobilenet_v2"      # encoder preentrenado
-ENCODER_WEIGHTS    = "imagenet"          # pesos preentrenados
-ARCHITECTURE       = "Unet"             # arquitectura de segmentation-models-pytorch
-DECODER_CHANNELS   = (256, 128, 64, 32, 16)  # canales del decoder (versión reducida / "Smaller")
+ENCODER_NAME       = "mobilenet_v2"              # encoder preentrenado
+ENCODER_WEIGHTS    = "imagenet"                  # pesos preentrenados
+ARCHITECTURE       = "Unet"                      # architecture (smp)
+DECODER_CHANNELS   = (256, 128, 64, 32, 16)     # decoder reducido ("Smaller")
 
 # ============================================================
 # ENTRENAMIENTO
 # ============================================================
 IMAGE_HEIGHT = 256          # altura de imagen de entrada
 IMAGE_WIDTH  = 256          # ancho de imagen de entrada
-BATCH_SIZE   = 16           # funciona bien con RTX 3060 6GB en 256x256
-NUM_EPOCHS   = 50
-LEARNING_RATE      = 1e-4
+BATCH_SIZE   = int(os.getenv("BATCH_SIZE", 16))
+NUM_EPOCHS   = int(os.getenv("NUM_EPOCHS", 50))
+LEARNING_RATE      = float(os.getenv("LEARNING_RATE", 1e-4))
 WEIGHT_DECAY       = 1e-5
 LR_SCHEDULER       = "ReduceLROnPlateau"
 LR_PATIENCE        = 5      # épocas sin mejora antes de reducir LR
@@ -76,14 +87,14 @@ PIN_MEMORY   = True if DEVICE == "cuda" else False
 NUM_WORKERS  = 4  # hilos del DataLoader (ajustar según CPU)
 
 # ============================================================
-# ROBOFLOW
+# ROBOFLOW — leído desde variables de entorno (.env)
 # ============================================================
-ROBOFLOW_API_KEY    = "ROBOFLOW_API_KEY"       # reemplazar con tu clave
-ROBOFLOW_WORKSPACE  = "ROBOFLOW_WORKSPACE"     # nombre del workspace
-ROBOFLOW_PROJECT    = "ROBOFLOW_PROJECT"      # nombre del proyecto
-ROBOFLOW_VERSION    = 1                       # versión del dataset
+ROBOFLOW_API_KEY    = os.getenv("ROBOFLOW_API_KEY",    "")
+ROBOFLOW_WORKSPACE  = os.getenv("ROBOFLOW_WORKSPACE",  "")
+ROBOFLOW_PROJECT    = os.getenv("ROBOFLOW_PROJECT",    "")
+ROBOFLOW_VERSION    = int(os.getenv("ROBOFLOW_VERSION", 2))
 
 # ============================================================
 # SEMILLA DE REPRODUCIBILIDAD
 # ============================================================
-SEED = 42
+SEED = int(os.getenv("SEED", 42))

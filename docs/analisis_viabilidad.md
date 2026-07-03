@@ -96,3 +96,27 @@ Una vez que el modelo Smaller U-Net está entrenado, el cálculo del desperdicio
 2.  **Plan Piloto de Recolección (1 semana)**: Captura alrededor de 300 fotos de charolas post-consumo.
 3.  **Etiquetado**: Dedica unas horas a etiquetar las imágenes en Labelme o Roboflow.
 4.  **Desarrollo del Prototipo**: Implementa el Smaller U-Net en PyTorch y realiza las pruebas de entrenamiento usando la GPU RTX 3060.
+
+---
+
+## 7. Estado Actual del Proyecto (Julio 2026)
+
+El prototipo ha superado la fase de viabilidad y se encuentra en estado **entrenado y funcional**. A continuación, un resumen del estado actual:
+
+### Modelos entrenados
+
+Se han completado dos rondas de entrenamiento (50 épocas cada una) con la arquitectura *Smaller U-Net + MobileNetV2*. Los pesos entrenados están **versionados en el repositorio** para facilitar la reproducibilidad:
+
+| Versión | Archivo | Val mIoU | Val DPA |
+|---------|---------|----------|---------|
+| v1 (referencia) | `checkpoints/best_model_v1.pth` | — | — |
+| v2 (actual) | `checkpoints/best_model.pth` | 0.4943 | 0.9823 |
+
+### Resultados visuales
+
+Las visualizaciones de predicción generadas cada 5 épocas durante el entrenamiento están disponibles en `results/` (v2) y `results/resultados_v1/` (v1). Las curvas de entrenamiento (`training_curves.png`) reflejan una convergencia estable con DPA > 0.98 en validación.
+
+### Gestión segura de credenciales
+
+Las credenciales de Roboflow (API Key, workspace, proyecto) se gestionan mediante variables de entorno a través de un archivo `.env` local (excluido de Git). El archivo `.env.example` en la raíz del repositorio sirve como plantilla. Consulta la sección [Configuración de credenciales](../README.md#-configuración-de-credenciales) del README para instrucciones detalladas.
+

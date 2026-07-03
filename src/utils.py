@@ -150,10 +150,11 @@ class MetricsLogger:
 
 # Paleta de colores por clase
 CLASS_COLORS = [
-    [30,  30,  30],   # 0: charola — gris oscuro
-    [255, 140,  0],   # 1: comida — naranja
-    [100, 150, 255],  # 2: plato — azul claro
-    [100, 255, 150],  # 3: vaso — verde claro
+    [30,  30,  30],   # 0: fondo — gris oscuro
+    [240, 240, 240],  # 1: arroz — blanco/crema
+    [230, 190,  80],  # 2: papa — amarillo ocre
+    [180, 110,  60],  # 3: pollo — marrón/carne
+    [220,  60,  50],  # 4: salsa — rojo/naranja
 ]
 
 

@@ -237,16 +237,16 @@ with tab_inference:
     with col_info:
         st.markdown("""
         #### ¿Cómo funciona?
-        1. Sube una fotografía del plato de comida.
+        1. Sube una fotografía de la charola de comida.
         2. El modelo segmentará automáticamente las regiones de:  
-           **charola**, **comida**, **plato** y **vaso**.
-        3. Verás la máscara predicha, la superposición y el **% de comida** en el plato.
+           **arroz**, **papa**, **pollo** y **salsa**.
+        3. Verás la máscara predicha, la superposición y el **% total de ingredientes**.
         """)
         st.info(f"Modelo cargado: **{selected_ckpt}**")
 
     with col_up:
         uploaded = st.file_uploader(
-            "Arrastra o selecciona una imagen del plato",
+            "Arrastra o selecciona una imagen de la charola",
             type=["jpg", "jpeg", "png", "bmp", "webp"],
             label_visibility="collapsed",
         )
@@ -261,18 +261,18 @@ with tab_inference:
             mask_rgb = mask_to_rgb(pred_mask)
 
         # ── Porcentaje de comida ──
-        pct_comida = stats.get("pct_comida_en_plato", 0.0)
+        pct_comida = stats.get("pct_comida", 0.0)
 
         st.markdown("---")
         st.markdown("#### 📊 Resultado del Análisis")
 
-        # Badge grande de comida en plato
+        # Badge grande del porcentaje total de comida
         color_badge = "#ea580c" if pct_comida > 50 else ("#eab308" if pct_comida > 20 else "#22c55e")
         emoji = "🔴" if pct_comida > 50 else ("🟡" if pct_comida > 20 else "🟢")
         st.markdown(f"""
         <div style='text-align:center;margin:1rem 0 1.5rem'>
             <div style='font-size:0.85rem;color:#64748b;text-transform:uppercase;letter-spacing:.08em;margin-bottom:.5rem'>
-                Comida en el plato
+                Total de comida en el plato
             </div>
             <div style='background:linear-gradient(135deg,{color_badge}cc,{color_badge}88);
                         color:white;border-radius:100px;padding:.6rem 2rem;
@@ -281,14 +281,14 @@ with tab_inference:
                 {emoji} {pct_comida:.1f}%
             </div>
             <div style='font-size:0.8rem;color:#94a3b8;margin-top:.5rem'>
-                porcentaje del área del plato ocupado por comida
+                suma del porcentaje de cada ingrediente detectado
             </div>
         </div>
         """, unsafe_allow_html=True)
 
         # Métricas por clase
         m_cols = st.columns(len(config.CLASS_NAMES))
-        css_classes = ["info", "highlight", "good", "info"]
+        css_classes = ["info", "highlight", "good", "highlight", "good"]
         for i, (name, css) in enumerate(zip(config.CLASS_NAMES, css_classes)):
             pct = stats[name]["pct_total"]
             color_map = {"info": "#60a5fa", "highlight": "#fb923c", "good": "#4ade80"}

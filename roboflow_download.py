@@ -69,18 +69,22 @@ def download_dataset():
     import numpy as np
 
     # Validar configuración
-    if "TU_" in API_KEY or "TU_" in WORKSPACE or "TU_" in PROJECT:
+    if not API_KEY or not WORKSPACE or not PROJECT:
         print("=" * 65)
         print("  [!] CONFIGURACIÓN INCOMPLETA")
         print("=" * 65)
-        print("  Por favor, completa en config.py:")
-        print("    ROBOFLOW_API_KEY   = 'tu_clave_de_api'")
-        print("    ROBOFLOW_WORKSPACE = 'tu_workspace'")
-        print("    ROBOFLOW_PROJECT   = 'tu_proyecto'")
-        print("    ROBOFLOW_VERSION   = <número_de_versión>")
+        print("  Las credenciales de Roboflow no están configuradas.")
         print()
-        print("  Puedes obtener tu API Key en:")
-        print("  -> roboflow.com -> Configuración -> API Keys")
+        print("  1. Copia el archivo de ejemplo:")
+        print("       cp .env.example .env")
+        print()
+        print("  2. Edita .env y rellena los valores:")
+        print("       ROBOFLOW_API_KEY   = 'tu_clave_de_api'")
+        print("       ROBOFLOW_WORKSPACE = 'tu_workspace'")
+        print("       ROBOFLOW_PROJECT   = 'tu_proyecto'")
+        print("       ROBOFLOW_VERSION   = <número_de_versión>")
+        print()
+        print("  Obtén tu API Key en: roboflow.com → Configuración → API Keys")
         print("=" * 65)
         return
 
