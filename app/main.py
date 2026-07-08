@@ -184,36 +184,312 @@ tab_inference, tab_curves, tab_evolution, tab_metrics = st.tabs([
 # TAB 1 — PRUEBA DEL MODELO
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 with tab_inference:
-    col_up, col_info = st.columns([2, 1])
 
+    # ── Información del modelo activo ──
+    col_mode, col_info = st.columns([2, 1])
     with col_info:
         food_list = ", ".join(f"**{c}**" for c in meta["food_classes"]) or "—"
         st.markdown(f"""
         #### ¿Cómo funciona?
-        1. Sube una fotografía de la charola de comida.
+        1. Elige un método de entrada de imagen.
         2. El modelo segmentará las regiones: {food_list}.
         3. Verás la máscara predicha y el **% total de ingredientes**.
         """)
         st.info(f"Modelo: **{selected_ckpt}** · {meta['num_classes']} clases")
 
-    with col_up:
+    with col_mode:
+        modo_entrada = st.radio(
+            "Método de entrada:",
+            options=[
+                "📁 Subir Imagen",
+                "📷 Tomar Foto",
+                "🔌 Cámara Local (OpenCV)",
+            ],
+            horizontal=True,
+            label_visibility="collapsed",
+        )
+
+    st.markdown("---")
+
+    # ──────────────────────────────────────────────────────
+    # MODO 1 — SUBIR IMAGEN
+    # ──────────────────────────────────────────────────────
+    if modo_entrada == "📁 Subir Imagen":
         uploaded = st.file_uploader(
             "Arrastra o selecciona una imagen de la charola",
             type=["jpg", "jpeg", "png", "bmp", "webp"],
             label_visibility="collapsed",
         )
+        pil_img_to_infer = Image.open(uploaded) if uploaded else None
 
-    if uploaded:
-        pil_img = Image.open(uploaded)
-        model   = load_model(selected_ckpt, meta["num_classes"])
+        if pil_img_to_infer is None:
+            st.markdown("""
+            <div style='text-align:center;padding:3rem 0;color:#475569;'>
+                <div style='font-size:3rem'>📁</div>
+                <div style='font-size:1.1rem;margin-top:.5rem'>Sube una imagen para comenzar el análisis</div>
+            </div>
+            """, unsafe_allow_html=True)
+
+    # ──────────────────────────────────────────────────────
+    # MODO 2 — TOMAR FOTO (st.camera_input)
+    # ──────────────────────────────────────────────────────
+    elif modo_entrada == "📷 Tomar Foto":
+        cam_photo = st.camera_input(
+            "Apunta la cámara a la charola y toma la foto",
+            label_visibility="collapsed",
+        )
+        pil_img_to_infer = Image.open(cam_photo) if cam_photo else None
+
+        if pil_img_to_infer is None:
+            st.markdown("""
+            <div style='text-align:center;padding:2rem 0;color:#475569;'>
+                <div style='font-size:1rem;margin-top:.5rem'>Activa tu cámara y haz clic en el botón para capturar la foto.</div>
+            </div>
+            """, unsafe_allow_html=True)
+
+    # ──────────────────────────────────────────────────────
+    # MODO 3 — CÁMARA LOCAL (OpenCV)
+    # ──────────────────────────────────────────────────────
+    else:
+        import cv2
+
+        st.markdown("""
+        <div style='background:rgba(234,179,8,0.08);border:1px solid rgba(234,179,8,0.3);
+                    border-radius:10px;padding:.75rem 1.2rem;margin-bottom:1rem;font-size:0.85rem;color:#fbbf24;'>
+            ⚠️ <b>Solo funciona localmente.</b> Esta opción requiere que la cámara esté físicamente
+            conectada a la computadora donde se ejecuta Streamlit.
+        </div>
+        """, unsafe_allow_html=True)
+
+        # ── Controles de configuración de la cámara ──
+        ctrl_col1, ctrl_col2, ctrl_col3 = st.columns([1, 1.5, 1.5])
+
+        with ctrl_col1:
+            cam_index = st.number_input(
+                "Índice de cámara",
+                min_value=0,
+                max_value=3,
+                value=0,
+                step=1,
+                help="0 = cámara integrada por defecto. Aumenta si tienes una cámara USB adicional.",
+            )
+
+        with ctrl_col2:
+            sub_modo = st.radio(
+                "Modo de operación:",
+                options=["🎥 Inferencia Continua", "📸 Captura Manual"],
+                horizontal=True,
+            )
+
+        # ══════════════════════════════════════════════
+        # SUB-MODO A — INFERENCIA CONTINUA
+        # ══════════════════════════════════════════════
+        if sub_modo == "🎥 Inferencia Continua":
+            st.markdown("""
+            <div style='font-size:0.82rem;color:#64748b;margin-bottom:.5rem;'>
+                El modelo segmentará cada fotograma en tiempo real. La velocidad depende del hardware disponible.
+            </div>
+            """, unsafe_allow_html=True)
+
+            run_cam = st.checkbox("▶️  Encender Cámara", value=False, key="cam_continua_on")
+
+            frame_ph  = st.empty()   # marcador para el video
+            stats_ph  = st.empty()   # marcador para las estadísticas en vivo
+            mask_ph   = st.empty()   # marcador para la máscara coloreada
+
+            if run_cam:
+                model_cam = load_model(selected_ckpt, meta["num_classes"])
+                cap = cv2.VideoCapture(int(cam_index))
+
+                if not cap.isOpened():
+                    st.error(f"❌ No se pudo abrir la cámara con índice {cam_index}. Verifica que esté conectada.")
+                else:
+                    col_feed, col_mask_live = frame_ph.columns(2)
+                    while st.session_state.get("cam_continua_on", False):
+                        ret, frame = cap.read()
+                        if not ret:
+                            frame_ph.warning("⚠️ No se pudo leer el frame. Revisa la conexión de la cámara.")
+                            break
+
+                        # Convertir BGR (OpenCV) → RGB → PIL
+                        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                        pil_frame = Image.fromarray(frame_rgb)
+
+                        # Inferencia
+                        pred_mask_live, overlay_live, stats_live = run_inference(
+                            model_cam, pil_frame, meta
+                        )
+                        mask_rgb_live = mask_to_rgb(pred_mask_live, meta["colors"])
+
+                        # Actualizar video y máscara
+                        col_feed, col_mask_live = frame_ph.columns(2)
+                        with col_feed:
+                            st.markdown("**🎥 Feed en vivo + Overlay**")
+                            st.image(overlay_live, channels="RGB", use_container_width=True)
+                        with col_mask_live:
+                            st.markdown("**🎨 Máscara en vivo**")
+                            st.image(mask_rgb_live, use_container_width=True)
+
+                        # Actualizar estadísticas en vivo
+                        pct_live   = stats_live.get("pct_comida", 0.0)
+                        clr_live   = "#ea580c" if pct_live > 50 else ("#eab308" if pct_live > 20 else "#22c55e")
+                        emj_live   = "🔴" if pct_live > 50 else ("🟡" if pct_live > 20 else "🟢")
+                        class_cols = stats_ph.columns(len(meta["class_names"]) + 1)
+                        with class_cols[0]:
+                            st.markdown(f"""
+                            <div class="metric-card">
+                                <div class="label">🍽️ Total comida</div>
+                                <div class="value" style="color:{clr_live}">{emj_live} {pct_live:.1f}</div>
+                                <div class="unit">%</div>
+                            </div>
+                            """, unsafe_allow_html=True)
+                        for i, (cname, ccolor) in enumerate(zip(meta["class_names"], meta["colors"])):
+                            pct_c   = stats_live.get(cname, {}).get("pct_total", 0.0)
+                            css_c   = _rgb_css(ccolor)
+                            with class_cols[i + 1]:
+                                st.markdown(f"""
+                                <div class="metric-card">
+                                    <div class="label">{cname}</div>
+                                    <div class="value" style="color:{css_c}">{pct_c:.1f}</div>
+                                    <div class="unit">%</div>
+                                </div>
+                                """, unsafe_allow_html=True)
+
+                    cap.release()
+
+        # ══════════════════════════════════════════════
+        # SUB-MODO B — CAPTURA MANUAL
+        # ══════════════════════════════════════════════
+        else:
+            st.markdown("""
+            <div style='font-size:0.82rem;color:#64748b;margin-bottom:.5rem;'>
+                La cámara muestra el video en vivo. Cuando estés listo, haz clic en
+                <b>📸 Capturar y Analizar</b> para tomar el frame actual y segmentarlo.
+            </div>
+            """, unsafe_allow_html=True)
+
+            run_visor  = st.checkbox("▶️  Encender Visor de Cámara", value=False, key="cam_visor_on")
+            capture_btn = st.button("📸 Capturar y Analizar", disabled=not run_visor)
+
+            visor_ph   = st.empty()
+            result_ph  = st.empty()
+
+            # Guardar el último frame capturado en session_state
+            if "captured_frame" not in st.session_state:
+                st.session_state["captured_frame"] = None
+
+            if run_visor:
+                cap_visor = cv2.VideoCapture(int(cam_index))
+                if not cap_visor.isOpened():
+                    st.error(f"❌ No se pudo abrir la cámara con índice {cam_index}.")
+                else:
+                    while st.session_state.get("cam_visor_on", False):
+                        ret_v, frame_v = cap_visor.read()
+                        if not ret_v:
+                            visor_ph.warning("⚠️ No se pudo leer el frame.")
+                            break
+
+                        frame_v_rgb = cv2.cvtColor(frame_v, cv2.COLOR_BGR2RGB)
+
+                        # Guardar el frame más reciente para cuando se presione "Capturar"
+                        st.session_state["captured_frame"] = frame_v_rgb.copy()
+
+                        # Mostrar visor en vivo (sin inferencia para máxima fluidez)
+                        visor_ph.image(frame_v_rgb, channels="RGB", use_container_width=True,
+                                       caption="📷 Vista previa en vivo — presiona 'Capturar y Analizar' cuando estés listo")
+
+                        if capture_btn:
+                            break   # Salir del bucle para procesar el frame capturado
+
+                    cap_visor.release()
+
+            # Procesar el frame capturado al presionar el botón
+            if capture_btn and st.session_state["captured_frame"] is not None:
+                pil_captured = Image.fromarray(st.session_state["captured_frame"])
+                model_cap    = load_model(selected_ckpt, meta["num_classes"])
+
+                with st.spinner("Segmentando el frame capturado…"):
+                    pred_mask_cap, overlay_cap, stats_cap = run_inference(
+                        model_cap, pil_captured, meta
+                    )
+                    mask_rgb_cap = mask_to_rgb(pred_mask_cap, meta["colors"])
+
+                pct_cap   = stats_cap.get("pct_comida", 0.0)
+                clr_cap   = "#ea580c" if pct_cap > 50 else ("#eab308" if pct_cap > 20 else "#22c55e")
+                emj_cap   = "🔴" if pct_cap > 50 else ("🟡" if pct_cap > 20 else "🟢")
+
+                with result_ph.container():
+                    st.markdown("#### 📊 Resultado del Análisis")
+                    st.markdown(f"""
+                    <div style='text-align:center;margin:1rem 0 1.5rem'>
+                        <div style='font-size:0.85rem;color:#64748b;text-transform:uppercase;
+                                    letter-spacing:.08em;margin-bottom:.5rem'>
+                            Total de comida en el plato
+                        </div>
+                        <div style='background:linear-gradient(135deg,{clr_cap}cc,{clr_cap}88);
+                                    color:white;border-radius:100px;padding:.6rem 2rem;
+                                    font-size:2.2rem;font-weight:800;display:inline-block;
+                                    box-shadow:0 4px 24px {clr_cap}55;'>
+                            {emj_cap} {pct_cap:.1f}%
+                        </div>
+                    </div>
+                    """, unsafe_allow_html=True)
+
+                    m_cols_cap = st.columns(len(meta["class_names"]))
+                    for i, (cname, ccolor) in enumerate(zip(meta["class_names"], meta["colors"])):
+                        pct_c = stats_cap.get(cname, {}).get("pct_total", 0.0)
+                        css_c = _rgb_css(ccolor)
+                        with m_cols_cap[i]:
+                            st.markdown(f"""
+                            <div class="metric-card">
+                                <div class="label">{cname}</div>
+                                <div class="value" style="color:{css_c}">{pct_c:.1f}</div>
+                                <div class="unit">% del frame</div>
+                            </div>
+                            """, unsafe_allow_html=True)
+
+                    img_cap_resized = np.array(
+                        pil_captured.resize(
+                            (config.IMAGE_WIDTH, config.IMAGE_HEIGHT), Image.BILINEAR
+                        )
+                    )
+                    c1_cap, c2_cap, c3_cap = st.columns(3)
+                    with c1_cap:
+                        st.markdown("**🖼️ Frame capturado**")
+                        st.image(img_cap_resized, use_container_width=True)
+                    with c2_cap:
+                        st.markdown("**🎨 Máscara predicha**")
+                        st.image(mask_rgb_cap, use_container_width=True)
+                    with c3_cap:
+                        st.markdown("**🔀 Superposición**")
+                        st.image(overlay_cap, use_container_width=True)
+
+                    with st.expander("📋 Detalle de píxeles por clase"):
+                        df_cap = pd.DataFrame([
+                            {
+                                "Clase"      : name,
+                                "Píxeles"    : stats_cap[name]["pixels"],
+                                "% del Frame": f"{stats_cap[name]['pct_total']:.2f}%",
+                                "Tipo"       : "🍽️ Comida" if name in meta["food_classes"] else "Referencia",
+                            }
+                            for name in meta["class_names"]
+                        ])
+                        st.dataframe(df_cap, use_container_width=True, hide_index=True)
+
+        pil_img_to_infer = None  # La cámara no usa el flujo unificado de inferencia
+
+    # ──────────────────────────────────────────────────────
+    # RESULTADO UNIFICADO (Modos: Subir Imagen y Tomar Foto)
+    # ──────────────────────────────────────────────────────
+    if modo_entrada in ("📁 Subir Imagen", "📷 Tomar Foto") and pil_img_to_infer is not None:
+        model = load_model(selected_ckpt, meta["num_classes"])
 
         with st.spinner("Ejecutando inferencia…"):
-            pred_mask, overlay, stats = run_inference(model, pil_img, meta)
+            pred_mask, overlay, stats = run_inference(model, pil_img_to_infer, meta)
             mask_rgb = mask_to_rgb(pred_mask, meta["colors"])
 
         pct_comida = stats.get("pct_comida", 0.0)
 
-        st.markdown("---")
         st.markdown("#### 📊 Resultado del Análisis")
 
         # Badge de porcentaje total de comida
@@ -242,8 +518,8 @@ with tab_inference:
         colors      = meta["colors"]
         m_cols = st.columns(len(class_names))
         for i, (name, color) in enumerate(zip(class_names, colors)):
-            pct       = stats.get(name, {}).get("pct_total", 0.0)
-            col_css   = _rgb_css(color)
+            pct     = stats.get(name, {}).get("pct_total", 0.0)
+            col_css = _rgb_css(color)
             with m_cols[i]:
                 st.markdown(f"""
                 <div class="metric-card">
@@ -253,9 +529,8 @@ with tab_inference:
                 </div>
                 """, unsafe_allow_html=True)
 
-        # Visualizaciones lado a lado
         img_resized = np.array(
-            pil_img.convert("RGB").resize(
+            pil_img_to_infer.convert("RGB").resize(
                 (config.IMAGE_WIDTH, config.IMAGE_HEIGHT), Image.BILINEAR
             )
         )
@@ -281,14 +556,6 @@ with tab_inference:
                 for name in class_names
             ])
             st.dataframe(df_stats, use_container_width=True, hide_index=True)
-
-    else:
-        st.markdown("""
-        <div style='text-align:center;padding:4rem 0;color:#475569;'>
-            <div style='font-size:3rem'>📷</div>
-            <div style='font-size:1.1rem;margin-top:.5rem'>Sube una imagen para comenzar el análisis</div>
-        </div>
-        """, unsafe_allow_html=True)
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
