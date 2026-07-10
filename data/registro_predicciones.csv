@@ -1,3 +1,5 @@
 fecha_hora,modelo,fondo,arroz,papa,pollo,salsa,total_comida_pct
 2026-07-10 13:12:23,Smaller U-Net v2 — Comedor UNCP,99.93,0.01,0.01,0.02,0.04,0.08
 2026-07-10 13:14:24,Smaller U-Net v2 — Comedor UNCP,99.94,0.03,0.0,0.01,0.02,0.06
+2026-07-10 13:42:02,Smaller U-Net v2 — Comedor UNCP,99.47,0.01,0.49,0.02,0.01,0.53
+2026-07-10 13:42:31,Smaller U-Net v2 — Comedor UNCP,99.98,0.01,0.0,0.0,0.01,0.02

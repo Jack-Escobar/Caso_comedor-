@@ -138,6 +138,85 @@ def _save_prediction(stats: dict, meta: dict) -> None:
         writer.writerow(row)
 
 
+def _render_auto_result(
+    container,
+    stats_a: dict,
+    meta: dict,
+    frame_rgb: np.ndarray | None,
+    mask_rgb: np.ndarray | None,
+    overlay_rgb: np.ndarray | None,
+) -> None:
+    """Muestra el resultado de una captura automática en el placeholder dado."""
+    pct_a = stats_a.get("pct_comida", 0.0)
+    clr_a = "#ea580c" if pct_a > 50 else ("#eab308" if pct_a > 20 else "#22c55e")
+    emj_a = "🔴" if pct_a > 50 else ("🟡" if pct_a > 20 else "🟢")
+
+    with container.container():
+        st.markdown("#### 📊 Resultado del Análisis Automático")
+        st.markdown(f"""
+        <div style='text-align:center;margin:1rem 0 1.5rem'>
+            <div style='font-size:0.85rem;color:#64748b;text-transform:uppercase;
+                        letter-spacing:.08em;margin-bottom:.5rem'>
+                Total de comida en el plato
+            </div>
+            <div style='background:linear-gradient(135deg,{clr_a}cc,{clr_a}88);
+                        color:white;border-radius:100px;padding:.6rem 2rem;
+                        font-size:2.2rem;font-weight:800;display:inline-block;
+                        box-shadow:0 4px 24px {clr_a}55;'>
+                {emj_a} {pct_a:.1f}%
+            </div>
+            <div style='font-size:0.8rem;color:#94a3b8;margin-top:.5rem'>
+                Retire la charola para nueva medición
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        m_auto_cols = st.columns(len(meta["class_names"]))
+        for i, (cname, ccolor) in enumerate(zip(meta["class_names"], meta["colors"])):
+            pct_c = stats_a.get(cname, {}).get("pct_total", 0.0)
+            css_c = _rgb_css(ccolor)
+            with m_auto_cols[i]:
+                st.markdown(f"""
+                <div class="metric-card">
+                    <div class="label">{cname}</div>
+                    <div class="value" style="color:{css_c}">{pct_c:.1f}</div>
+                    <div class="unit">% del frame</div>
+                </div>
+                """, unsafe_allow_html=True)
+
+        if frame_rgb is not None:
+            pil_auto = Image.fromarray(frame_rgb)
+            img_auto_resized = np.array(
+                pil_auto.resize(
+                    (config.IMAGE_WIDTH, config.IMAGE_HEIGHT), Image.BILINEAR
+                )
+            )
+            c1a, c2a, c3a = st.columns(3)
+            with c1a:
+                st.markdown("**🖼️ Frame capturado**")
+                st.image(img_auto_resized, use_container_width=True)
+            with c2a:
+                st.markdown("**🎨 Máscara predicha**")
+                if mask_rgb is not None:
+                    st.image(mask_rgb, use_container_width=True)
+            with c3a:
+                st.markdown("**🔀 Superposición**")
+                if overlay_rgb is not None:
+                    st.image(overlay_rgb, use_container_width=True)
+
+        with st.expander("📋 Detalle de píxeles por clase"):
+            df_a = pd.DataFrame([
+                {
+                    "Clase"      : name,
+                    "Píxeles"    : stats_a[name]["pixels"],
+                    "% del Frame": f"{stats_a[name]['pct_total']:.2f}%",
+                    "Tipo"       : "🍽️ Comida" if name in meta["food_classes"] else "Referencia",
+                }
+                for name in meta["class_names"]
+            ])
+            st.dataframe(df_a, use_container_width=True, hide_index=True)
+
+
 # ============================================================
 # SIDEBAR — SELECTOR DE MODELO
 # ============================================================
@@ -653,8 +732,21 @@ with tab_inference:
 
                                 # Persistir en CSV
                                 _save_prediction(stats_auto, meta)
+
+                                _render_auto_result(
+                                    result_auto_ph,
+                                    stats_auto,
+                                    meta,
+                                    st.session_state["auto_frame"],
+                                    st.session_state["auto_mask_rgb"],
+                                    st.session_state["auto_overlay"],
+                                )
+
+                                # Mantener viva la cámara para detectar el retiro
+                                # de la charola y volver automáticamente a WAITING.
+                                st.session_state["tray_state"] = TrayState.REMOVING
                                 detector.reset()
-                                break  # Salir del bucle; Streamlit rerenderizará
+                                continue
 
                         # ── ESTADO: MOSTRANDO RESULTADO / ESPERANDO RETIRO ──
                         elif current_state in (TrayState.RESULT, TrayState.REMOVING):
@@ -674,7 +766,7 @@ with tab_inference:
                                 st.session_state["auto_overlay"]  = None
                                 detector.reset()
                                 result_auto_ph.empty()
-                                break  # Reinicia el ciclo con un nuevo render
+                                continue
 
                     cap_auto.release()
 
@@ -683,74 +775,14 @@ with tab_inference:
                 st.session_state.get("tray_state") in (TrayState.RESULT, TrayState.REMOVING)
                 and st.session_state.get("auto_stats") is not None
             ):
-                stats_a  = st.session_state["auto_stats"]
-                pct_a    = stats_a.get("pct_comida", 0.0)
-                clr_a    = "#ea580c" if pct_a > 50 else ("#eab308" if pct_a > 20 else "#22c55e")
-                emj_a    = "🔴" if pct_a > 50 else ("🟡" if pct_a > 20 else "🟢")
-
-                with result_auto_ph.container():
-                    st.markdown("#### 📊 Resultado del Análisis Automático")
-                    st.markdown(f"""
-                    <div style='text-align:center;margin:1rem 0 1.5rem'>
-                        <div style='font-size:0.85rem;color:#64748b;text-transform:uppercase;
-                                    letter-spacing:.08em;margin-bottom:.5rem'>
-                            Total de comida en el plato
-                        </div>
-                        <div style='background:linear-gradient(135deg,{clr_a}cc,{clr_a}88);
-                                    color:white;border-radius:100px;padding:.6rem 2rem;
-                                    font-size:2.2rem;font-weight:800;display:inline-block;
-                                    box-shadow:0 4px 24px {clr_a}55;'>
-                            {emj_a} {pct_a:.1f}%
-                        </div>
-                        <div style='font-size:0.8rem;color:#94a3b8;margin-top:.5rem'>
-                            Retire la charola para nueva medición
-                        </div>
-                    </div>
-                    """, unsafe_allow_html=True)
-
-                    m_auto_cols = st.columns(len(meta["class_names"]))
-                    for i, (cname, ccolor) in enumerate(zip(meta["class_names"], meta["colors"])):
-                        pct_c = stats_a.get(cname, {}).get("pct_total", 0.0)
-                        css_c = _rgb_css(ccolor)
-                        with m_auto_cols[i]:
-                            st.markdown(f"""
-                            <div class="metric-card">
-                                <div class="label">{cname}</div>
-                                <div class="value" style="color:{css_c}">{pct_c:.1f}</div>
-                                <div class="unit">% del frame</div>
-                            </div>
-                            """, unsafe_allow_html=True)
-
-                    if st.session_state.get("auto_frame") is not None:
-                        fr_arr   = st.session_state["auto_frame"]
-                        pil_auto = Image.fromarray(fr_arr)
-                        img_auto_resized = np.array(
-                            pil_auto.resize(
-                                (config.IMAGE_WIDTH, config.IMAGE_HEIGHT), Image.BILINEAR
-                            )
-                        )
-                        c1a, c2a, c3a = st.columns(3)
-                        with c1a:
-                            st.markdown("**🖼️ Frame capturado**")
-                            st.image(img_auto_resized, use_container_width=True)
-                        with c2a:
-                            st.markdown("**🎨 Máscara predicha**")
-                            st.image(st.session_state["auto_mask_rgb"], use_container_width=True)
-                        with c3a:
-                            st.markdown("**🔀 Superposición**")
-                            st.image(st.session_state["auto_overlay"], use_container_width=True)
-
-                    with st.expander("📋 Detalle de píxeles por clase"):
-                        df_a = pd.DataFrame([
-                            {
-                                "Clase"      : name,
-                                "Píxeles"    : stats_a[name]["pixels"],
-                                "% del Frame": f"{stats_a[name]['pct_total']:.2f}%",
-                                "Tipo"       : "🍽️ Comida" if name in meta["food_classes"] else "Referencia",
-                            }
-                            for name in meta["class_names"]
-                        ])
-                        st.dataframe(df_a, use_container_width=True, hide_index=True)
+                _render_auto_result(
+                    result_auto_ph,
+                    st.session_state["auto_stats"],
+                    meta,
+                    st.session_state.get("auto_frame"),
+                    st.session_state.get("auto_mask_rgb"),
+                    st.session_state.get("auto_overlay"),
+                )
 
         pil_img_to_infer = None  # La cámara no usa el flujo unificado de inferencia
 
