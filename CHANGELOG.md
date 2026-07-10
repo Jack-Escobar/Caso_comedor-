@@ -5,6 +5,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
 ---
 
+## [2.2.0] — 2026-07-10
+
+### Añadido
+- **Detección con Cámara Local (OpenCV)**: Se incorporó soporte para conectar la cámara de la computadora a la interfaz de Streamlit, permitiendo la inferencia en vivo (segmentación de cada frame en tiempo real) y la captura manual.
+- **Modo de Captura Automática**: Nuevo modo inteligente que detecta la presencia de una charola rectangular metálica (mediante filtrado de color HSV y detección de contornos). El sistema evalúa la quietud de la charola a través de una diferencia de frames (estabilidad de movimiento) y captura automáticamente la imagen cuando está completamente posicionada e inmóvil.
+- **Registro Histórico de Predicciones**: Cada vez que se captura automáticamente la charola, los resultados de la inferencia (porcentajes de cada alimento y el desperdicio total) se guardan persistentemente en un nuevo archivo `data/registro_predicciones.csv` junto con la fecha y el modelo utilizado.
+- **Pestaña de Historial en Streamlit**: Añadida una nueva sección `"📋 Historial de Capturas"` en la interfaz web para visualizar el CSV de registros, aplicar filtros por rango de fechas, ver el promedio de desperdicio y descargar el reporte completo.
+- **Calibración en tiempo real**: Controles deslizantes añadidos a la barra lateral (sidebar) para ajustar los umbrales del detector automático (Sensibilidad de movimiento, área mínima, color HSV) directamente desde la aplicación.
+
+---
+
 ## [2.1.0] — 2026-07-03
 
 ### Añadido

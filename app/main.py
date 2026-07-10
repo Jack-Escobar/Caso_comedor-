@@ -5,8 +5,10 @@ Soporta múltiples modelos con distintas clases de segmentación mediante
 metadatos JSON asociados a cada checkpoint.
 """
 
+import csv
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +31,7 @@ from app.inference import (
     run_inference,
     mask_to_rgb,
 )
+from app.detector import TrayDetector, TrayState
 
 # ============================================================
 # CONFIGURACIÓN DE PÁGINA
@@ -109,6 +112,32 @@ def _resolve(rel_path: str) -> str:
     return os.path.join(config.BASE_DIR, rel_path.replace("/", os.sep))
 
 
+def _save_prediction(stats: dict, meta: dict) -> None:
+    """
+    Persiste los resultados de una inferencia en el CSV histórico.
+    Crea el archivo con cabeceras si no existe.
+    """
+    csv_path = config.PREDICTIONS_LOG_CSV
+    file_exists = os.path.exists(csv_path)
+
+    class_names = meta["class_names"]
+    fieldnames  = ["fecha_hora", "modelo"] + class_names + ["total_comida_pct"]
+
+    row = {
+        "fecha_hora"       : datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "modelo"           : meta.get("model_name", "—"),
+        "total_comida_pct" : round(stats.get("pct_comida", 0.0), 2),
+    }
+    for name in class_names:
+        row[name] = round(stats.get(name, {}).get("pct_total", 0.0), 2)
+
+    with open(csv_path, "a", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        if not file_exists:
+            writer.writeheader()
+        writer.writerow(row)
+
+
 # ============================================================
 # SIDEBAR — SELECTOR DE MODELO
 # ============================================================
@@ -155,6 +184,63 @@ with st.sidebar:
     st.markdown(legend_html, unsafe_allow_html=True)
 
     st.markdown("---")
+
+    # ── Panel de calibración del detector automático ──
+    with st.expander("🛠️ Calibración — Detector de Charola", expanded=False):
+        st.caption("Ajusta estos valores para tu charola y condiciones de luz.")
+
+        calib_motion = st.slider(
+            "Umbral de movimiento (px)",
+            min_value=200, max_value=8000,
+            value=config.TRAY_MOTION_THRESHOLD, step=100,
+            help="Píxeles que deben cambiar entre frames para detectar movimiento.",
+        )
+        calib_area = st.slider(
+            "Área mínima de la charola (%)",
+            min_value=5, max_value=90,
+            value=int(config.TRAY_MIN_AREA_PCT * 100), step=5,
+            help="Porcentaje del frame que debe cubrir la charola para ser detectada.",
+        ) / 100.0
+        calib_stable = st.slider(
+            "Frames de estabilidad requeridos",
+            min_value=5, max_value=60,
+            value=config.TRAY_STABLE_FRAMES_REQUIRED, step=1,
+            help="Frames consecutivos quietos antes de capturar (~0.03s/frame).",
+        )
+        calib_absent = st.slider(
+            "Frames para confirmar retiro",
+            min_value=5, max_value=60,
+            value=config.TRAY_ABSENT_FRAMES_REQUIRED, step=1,
+            help="Frames sin charola para reiniciar el ciclo de detección.",
+        )
+        calib_aspect = st.slider(
+            "Relación de aspecto esperada (ancho/alto)",
+            min_value=0.8, max_value=3.0,
+            value=config.TRAY_EXPECTED_ASPECT, step=0.05,
+        )
+        calib_tol = st.slider(
+            "Tolerancia de aspecto (±)",
+            min_value=0.05, max_value=1.0,
+            value=config.TRAY_ASPECT_TOL, step=0.05,
+        )
+        st.markdown("**Rango de color HSV de la charola**")
+        st.caption("H: 0-180 · S: 0-255 · V: 0-255")
+        hc1, hc2 = st.columns(2)
+        with hc1:
+            st.caption("Mínimo")
+            h_lo = st.number_input("H min", 0, 180, config.TRAY_HSV_LOWER[0], key="h_lo")
+            s_lo = st.number_input("S min", 0, 255, config.TRAY_HSV_LOWER[1], key="s_lo")
+            v_lo = st.number_input("V min", 0, 255, config.TRAY_HSV_LOWER[2], key="v_lo")
+        with hc2:
+            st.caption("Máximo")
+            h_hi = st.number_input("H max", 0, 180, config.TRAY_HSV_UPPER[0], key="h_hi")
+            s_hi = st.number_input("S max", 0, 255, config.TRAY_HSV_UPPER[1], key="s_hi")
+            v_hi = st.number_input("V max", 0, 255, config.TRAY_HSV_UPPER[2], key="v_hi")
+
+        calib_hsv_lower = [int(h_lo), int(s_lo), int(v_lo)]
+        calib_hsv_upper = [int(h_hi), int(s_hi), int(v_hi)]
+
+    st.markdown("---")
     st.caption(f"🎓 Comedor UNCP · {meta.get('encoder','U-Net')}")
 
 
@@ -172,8 +258,9 @@ st.markdown("""
 # ============================================================
 # PESTAÑAS PRINCIPALES
 # ============================================================
-tab_inference, tab_curves, tab_evolution, tab_metrics = st.tabs([
+tab_inference, tab_history, tab_curves, tab_evolution, tab_metrics = st.tabs([
     "🔍 Probar Modelo",
+    "📋 Historial de Capturas",
     "📈 Curvas de Entrenamiento",
     "🎞️ Evolución por Época",
     "📊 Métricas Detalladas",
@@ -277,7 +364,7 @@ with tab_inference:
         with ctrl_col2:
             sub_modo = st.radio(
                 "Modo de operación:",
-                options=["🎥 Inferencia Continua", "📸 Captura Manual"],
+                options=["🎥 Inferencia Continua", "📸 Captura Manual", "🤖 Captura Automática"],
                 horizontal=True,
             )
 
@@ -360,7 +447,7 @@ with tab_inference:
         # ══════════════════════════════════════════════
         # SUB-MODO B — CAPTURA MANUAL
         # ══════════════════════════════════════════════
-        else:
+        elif sub_modo == "📸 Captura Manual":
             st.markdown("""
             <div style='font-size:0.82rem;color:#64748b;margin-bottom:.5rem;'>
                 La cámara muestra el video en vivo. Cuando estés listo, haz clic en
@@ -476,6 +563,195 @@ with tab_inference:
                         ])
                         st.dataframe(df_cap, use_container_width=True, hide_index=True)
 
+        # ══════════════════════════════════════════════
+        # SUB-MODO C — CAPTURA AUTOMÁTICA
+        # ══════════════════════════════════════════════
+        elif sub_modo == "🤖 Captura Automática":
+            st.markdown("""
+            <div style='font-size:0.82rem;color:#64748b;margin-bottom:.5rem;'>
+                El sistema detecta automáticamente la charola y captura la imagen
+                cuando esté completamente dentro del módulo y sin movimiento.
+                Los resultados se guardan en <code>data/registro_predicciones.csv</code>.
+            </div>
+            """, unsafe_allow_html=True)
+
+            # ── Inicializar estado de la máquina en session_state ──
+            if "tray_state"      not in st.session_state:
+                st.session_state["tray_state"]     = TrayState.WAITING
+            if "auto_frame"      not in st.session_state:
+                st.session_state["auto_frame"]     = None
+            if "auto_stats"      not in st.session_state:
+                st.session_state["auto_stats"]     = None
+            if "auto_mask_rgb"   not in st.session_state:
+                st.session_state["auto_mask_rgb"]  = None
+            if "auto_overlay"    not in st.session_state:
+                st.session_state["auto_overlay"]   = None
+
+            run_auto = st.checkbox(
+                "▶️  Encender Detector Automático",
+                value=False,
+                key="cam_auto_on",
+            )
+
+            visor_auto_ph  = st.empty()
+            result_auto_ph = st.empty()
+
+            if run_auto:
+                detector = TrayDetector(
+                    hsv_lower              = calib_hsv_lower,
+                    hsv_upper              = calib_hsv_upper,
+                    motion_threshold       = calib_motion,
+                    min_area_pct           = calib_area,
+                    stable_frames_required = calib_stable,
+                    absent_frames_required = calib_absent,
+                    aspect_expected        = calib_aspect,
+                    aspect_tol             = calib_tol,
+                )
+
+                cap_auto = cv2.VideoCapture(int(cam_index))
+                if not cap_auto.isOpened():
+                    st.error(f"❌ No se pudo abrir la cámara con índice {cam_index}.")
+                else:
+                    current_state = st.session_state["tray_state"]
+
+                    while st.session_state.get("cam_auto_on", False):
+                        ret_a, frame_a = cap_auto.read()
+                        if not ret_a:
+                            visor_auto_ph.warning("⚠️ No se pudo leer el frame.")
+                            break
+
+                        current_state = st.session_state["tray_state"]
+                        tray_present, capture_ready, frame_annotated = detector.process_frame(
+                            frame_a, current_state
+                        )
+                        frame_rgb = cv2.cvtColor(frame_annotated, cv2.COLOR_BGR2RGB)
+
+                        # ── ESTADO: ESPERA ──
+                        if current_state == TrayState.WAITING:
+                            visor_auto_ph.image(
+                                frame_rgb,
+                                channels="RGB",
+                                use_container_width=True,
+                                caption="🤖 Modo automático — esperando charola",
+                            )
+                            if capture_ready:
+                                # Guardar el frame limpio (sin anotaciones)
+                                clean_rgb = cv2.cvtColor(frame_a, cv2.COLOR_BGR2RGB)
+                                st.session_state["auto_frame"]  = clean_rgb.copy()
+                                st.session_state["tray_state"]  = TrayState.RESULT
+
+                                # Ejecutar inferencia
+                                model_auto = load_model(selected_ckpt, meta["num_classes"])
+                                pil_auto   = Image.fromarray(clean_rgb)
+                                with st.spinner("Segmentando la charola…"):
+                                    pred_auto, overlay_auto, stats_auto = run_inference(
+                                        model_auto, pil_auto, meta
+                                    )
+                                st.session_state["auto_stats"]    = stats_auto
+                                st.session_state["auto_mask_rgb"] = mask_to_rgb(pred_auto, meta["colors"])
+                                st.session_state["auto_overlay"]  = overlay_auto
+
+                                # Persistir en CSV
+                                _save_prediction(stats_auto, meta)
+                                detector.reset()
+                                break  # Salir del bucle; Streamlit rerenderizará
+
+                        # ── ESTADO: MOSTRANDO RESULTADO / ESPERANDO RETIRO ──
+                        elif current_state in (TrayState.RESULT, TrayState.REMOVING):
+                            st.session_state["tray_state"] = TrayState.REMOVING
+                            visor_auto_ph.image(
+                                frame_rgb,
+                                channels="RGB",
+                                use_container_width=True,
+                                caption="Retire la charola para continuar",
+                            )
+                            # Comprobar si la charola fue retirada
+                            if detector.absent_count >= calib_absent:
+                                st.session_state["tray_state"]    = TrayState.WAITING
+                                st.session_state["auto_frame"]    = None
+                                st.session_state["auto_stats"]    = None
+                                st.session_state["auto_mask_rgb"] = None
+                                st.session_state["auto_overlay"]  = None
+                                detector.reset()
+                                result_auto_ph.empty()
+                                break  # Reinicia el ciclo con un nuevo render
+
+                    cap_auto.release()
+
+            # ── Mostrar resultados si están disponibles ──
+            if (
+                st.session_state.get("tray_state") in (TrayState.RESULT, TrayState.REMOVING)
+                and st.session_state.get("auto_stats") is not None
+            ):
+                stats_a  = st.session_state["auto_stats"]
+                pct_a    = stats_a.get("pct_comida", 0.0)
+                clr_a    = "#ea580c" if pct_a > 50 else ("#eab308" if pct_a > 20 else "#22c55e")
+                emj_a    = "🔴" if pct_a > 50 else ("🟡" if pct_a > 20 else "🟢")
+
+                with result_auto_ph.container():
+                    st.markdown("#### 📊 Resultado del Análisis Automático")
+                    st.markdown(f"""
+                    <div style='text-align:center;margin:1rem 0 1.5rem'>
+                        <div style='font-size:0.85rem;color:#64748b;text-transform:uppercase;
+                                    letter-spacing:.08em;margin-bottom:.5rem'>
+                            Total de comida en el plato
+                        </div>
+                        <div style='background:linear-gradient(135deg,{clr_a}cc,{clr_a}88);
+                                    color:white;border-radius:100px;padding:.6rem 2rem;
+                                    font-size:2.2rem;font-weight:800;display:inline-block;
+                                    box-shadow:0 4px 24px {clr_a}55;'>
+                            {emj_a} {pct_a:.1f}%
+                        </div>
+                        <div style='font-size:0.8rem;color:#94a3b8;margin-top:.5rem'>
+                            Retire la charola para nueva medición
+                        </div>
+                    </div>
+                    """, unsafe_allow_html=True)
+
+                    m_auto_cols = st.columns(len(meta["class_names"]))
+                    for i, (cname, ccolor) in enumerate(zip(meta["class_names"], meta["colors"])):
+                        pct_c = stats_a.get(cname, {}).get("pct_total", 0.0)
+                        css_c = _rgb_css(ccolor)
+                        with m_auto_cols[i]:
+                            st.markdown(f"""
+                            <div class="metric-card">
+                                <div class="label">{cname}</div>
+                                <div class="value" style="color:{css_c}">{pct_c:.1f}</div>
+                                <div class="unit">% del frame</div>
+                            </div>
+                            """, unsafe_allow_html=True)
+
+                    if st.session_state.get("auto_frame") is not None:
+                        fr_arr   = st.session_state["auto_frame"]
+                        pil_auto = Image.fromarray(fr_arr)
+                        img_auto_resized = np.array(
+                            pil_auto.resize(
+                                (config.IMAGE_WIDTH, config.IMAGE_HEIGHT), Image.BILINEAR
+                            )
+                        )
+                        c1a, c2a, c3a = st.columns(3)
+                        with c1a:
+                            st.markdown("**🖼️ Frame capturado**")
+                            st.image(img_auto_resized, use_container_width=True)
+                        with c2a:
+                            st.markdown("**🎨 Máscara predicha**")
+                            st.image(st.session_state["auto_mask_rgb"], use_container_width=True)
+                        with c3a:
+                            st.markdown("**🔀 Superposición**")
+                            st.image(st.session_state["auto_overlay"], use_container_width=True)
+
+                    with st.expander("📋 Detalle de píxeles por clase"):
+                        df_a = pd.DataFrame([
+                            {
+                                "Clase"      : name,
+                                "Píxeles"    : stats_a[name]["pixels"],
+                                "% del Frame": f"{stats_a[name]['pct_total']:.2f}%",
+                                "Tipo"       : "🍽️ Comida" if name in meta["food_classes"] else "Referencia",
+                            }
+                            for name in meta["class_names"]
+                        ])
+                        st.dataframe(df_a, use_container_width=True, hide_index=True)
+
         pil_img_to_infer = None  # La cámara no usa el flujo unificado de inferencia
 
     # ──────────────────────────────────────────────────────
@@ -559,7 +835,111 @@ with tab_inference:
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# TAB 2 — CURVAS DE ENTRENAMIENTO
+# TAB 2 — HISTORIAL DE CAPTURAS
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+with tab_history:
+    st.markdown("#### 📋 Registro Histórico de Capturas Automáticas")
+
+    hist_path = config.PREDICTIONS_LOG_CSV
+    if not os.path.exists(hist_path):
+        st.info(
+            "Aún no hay capturas registradas. "
+            "Usa el modo **🤖 Captura Automática** en la cámara local para comenzar."
+        )
+    else:
+        df_hist = pd.read_csv(hist_path, parse_dates=["fecha_hora"])
+
+        if df_hist.empty:
+            st.info("El archivo de registro existe pero no contiene datos aún.")
+        else:
+            # ── Métricas de resumen ──
+            total_capturas = len(df_hist)
+            avg_comida     = df_hist["total_comida_pct"].mean()
+            max_comida     = df_hist["total_comida_pct"].max()
+            min_comida     = df_hist["total_comida_pct"].min()
+
+            hm1, hm2, hm3, hm4 = st.columns(4)
+            for col, label, val, unit, color in [
+                (hm1, "Total de capturas", total_capturas, "registros", "#60a5fa"),
+                (hm2, "Promedio comida",   f"{avg_comida:.1f}",   "%", "#a78bfa"),
+                (hm3, "Máximo comida",     f"{max_comida:.1f}",   "%", "#ea580c"),
+                (hm4, "Mínimo comida",     f"{min_comida:.1f}",   "%", "#22c55e"),
+            ]:
+                col.markdown(f"""
+                <div class="metric-card">
+                    <div class="label">{label}</div>
+                    <div class="value" style="color:{color}">{val}</div>
+                    <div class="unit">{unit}</div>
+                </div>
+                """, unsafe_allow_html=True)
+
+            st.markdown("---")
+
+            # ── Filtro por rango de fechas ──
+            st.markdown("**Filtrar por fecha:**")
+            date_min = df_hist["fecha_hora"].dt.date.min()
+            date_max = df_hist["fecha_hora"].dt.date.max()
+            fc1, fc2 = st.columns(2)
+            with fc1:
+                fecha_desde = st.date_input("Desde", value=date_min, min_value=date_min, max_value=date_max)
+            with fc2:
+                fecha_hasta = st.date_input("Hasta", value=date_max, min_value=date_min, max_value=date_max)
+
+            mask_dates = (
+                (df_hist["fecha_hora"].dt.date >= fecha_desde) &
+                (df_hist["fecha_hora"].dt.date <= fecha_hasta)
+            )
+            df_filtered = df_hist[mask_dates].copy()
+
+            st.markdown(f"**{len(df_filtered)}** capturas en el rango seleccionado.")
+
+            # ── Tabla de datos ──
+            st.dataframe(
+                df_filtered.sort_values("fecha_hora", ascending=False),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+            # ── Gráfico de evolución de % comida ──
+            if len(df_filtered) > 1:
+                st.markdown("---")
+                st.markdown("#### 📈 Evolución del % de Comida Detectado")
+                fig_h, ax_h = plt.subplots(figsize=(10, 3.5), facecolor="#0f1117")
+                ax_h.set_facecolor("#1a1f35")
+                ax_h.plot(
+                    df_filtered["fecha_hora"],
+                    df_filtered["total_comida_pct"],
+                    color="#a78bfa", linewidth=2, marker="o", markersize=4,
+                )
+                ax_h.axhline(avg_comida, color="#60a5fa", linestyle="--",
+                             linewidth=1.2, alpha=0.7, label=f"Promedio {avg_comida:.1f}%")
+                ax_h.set_ylabel("% Comida", color="#94a3b8", fontsize=9)
+                ax_h.set_xlabel("Fecha / Hora", color="#64748b", fontsize=9)
+                ax_h.tick_params(colors="#94a3b8", axis="both")
+                ax_h.spines["top"].set_visible(False)
+                ax_h.spines["right"].set_visible(False)
+                ax_h.spines["bottom"].set_color("#334155")
+                ax_h.spines["left"].set_color("#334155")
+                ax_h.grid(True, alpha=0.15, color="#334155")
+                ax_h.legend(framealpha=0.2, labelcolor="#cbd5e1", fontsize=9)
+                fig_h.autofmt_xdate()
+                fig_h.tight_layout(pad=1.5)
+                st.pyplot(fig_h)
+                plt.close(fig_h)
+
+            # ── Descarga del CSV ──
+            st.markdown("---")
+            csv_bytes_hist = df_hist.to_csv(index=False).encode("utf-8")
+            st.download_button(
+                "⬇️ Descargar registro completo (.csv)",
+                data=csv_bytes_hist,
+                file_name="registro_predicciones.csv",
+                mime="text/csv",
+            )
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# TAB 3 — CURVAS DE ENTRENAMIENTO
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 with tab_curves:
     curves_path = _resolve(os.path.join(meta["results_dir"], "training_curves.png"))

@@ -28,6 +28,10 @@ VAL_MASK_DIR   = os.path.join(DATASET_DIR, "val",   "masks")
 TEST_IMG_DIR   = os.path.join(DATASET_DIR, "test",  "images")
 TEST_MASK_DIR  = os.path.join(DATASET_DIR, "test",  "masks")
 
+# Ruta para el registro histórico de predicciones en vivo
+DATA_DIR              = os.path.join(BASE_DIR, "data")
+PREDICTIONS_LOG_CSV   = os.path.join(DATA_DIR, "registro_predicciones.csv")
+
 # ── Versión del modelo activo ──────────────────────────────────
 # Si MODEL_VERSION está vacío usa la raíz de cada carpeta (modo
 # flat, compatible con los checkpoints ya existentes).
@@ -42,7 +46,7 @@ LOGS_DIR        = os.path.join(BASE_DIR, "logs",        _sub) if _sub else os.pa
 RESULTS_DIR     = os.path.join(BASE_DIR, "results",     _sub) if _sub else os.path.join(BASE_DIR, "results")
 
 # Crear directorios si no existen
-for _dir in [CHECKPOINTS_DIR, LOGS_DIR, RESULTS_DIR]:
+for _dir in [CHECKPOINTS_DIR, LOGS_DIR, RESULTS_DIR, DATA_DIR]:
     os.makedirs(_dir, exist_ok=True)
 
 # ============================================================
@@ -121,3 +125,41 @@ ROBOFLOW_VERSION   = int(os.getenv("ROBOFLOW_VERSION", 2))
 # SEMILLA DE REPRODUCIBILIDAD
 # ============================================================
 SEED = int(os.getenv("SEED", 42))
+
+# ============================================================
+# DETECTOR AUTOMÁTICO DE CHAROLA (OpenCV)
+# ============================================================
+# Rango de color HSV para la charola metálica (gris/plata).
+# H: 0-180, S: 0-255, V: 0-255
+# Para charola metálica brillante: baja saturación, valor medio-alto.
+# Modifica estos valores si la charola tiene otro color:
+#   - Plástico azul:  TRAY_HSV_LOWER=[90,50,50],  TRAY_HSV_UPPER=[130,255,255]
+#   - Plástico rojo:  TRAY_HSV_LOWER=[0,100,100],  TRAY_HSV_UPPER=[10,255,255]
+#   - Metal (plata):  TRAY_HSV_LOWER=[0,0,60],      TRAY_HSV_UPPER=[180,50,210]
+TRAY_HSV_LOWER = [0,   0,  60]   # Metal gris claro por defecto
+TRAY_HSV_UPPER = [180, 50, 210]
+
+# Porcentaje mínimo del área del frame que debe cubrir la charola
+# para ser considerada "presente". Valor entre 0.0 y 1.0.
+TRAY_MIN_AREA_PCT = 0.30
+
+# Cantidad de píxeles que cambian entre frames para considerar
+# que hay movimiento significativo (ruido normal de cámara ≈ 500-1000).
+TRAY_MOTION_THRESHOLD = 1500
+
+# Frames consecutivos sin movimiento con charola detectada
+# necesarios para confirmar estabilidad antes de disparar la captura.
+TRAY_STABLE_FRAMES_REQUIRED = 18   # ≈ 0.6 s a 30 FPS
+
+# Frames consecutivos sin charola necesarios para confirmar
+# que fue retirada y reiniciar el ciclo de detección.
+TRAY_ABSENT_FRAMES_REQUIRED = 20   # ≈ 0.7 s a 30 FPS
+
+# Tolerancia de ángulo (grados) para considerar el contorno rectangular.
+TRAY_RECT_ANGLE_TOL = 20.0
+
+# Relación de aspecto esperada de la charola (ancho/alto).
+# Valor aproximado para charola estándar de comedor.
+# Se permite una tolerancia de ±TRAY_ASPECT_TOL.
+TRAY_EXPECTED_ASPECT = 1.40
+TRAY_ASPECT_TOL      = 0.40

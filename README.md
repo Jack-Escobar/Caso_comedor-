@@ -109,8 +109,9 @@ Caso_comedor_U/
 │   └── metrics.py              #     Pixel Accuracy, IoU, Dice, DPA
 │
 ├── app/                        # 🌐  Aplicación web Streamlit dinámica
-│   ├── main.py                 #     Interfaz principal adaptativa (4 pestañas)
-│   └── inference.py            #     Carga del modelo, metadatos y preprocesamiento
+│   ├── main.py                 #     Interfaz principal adaptativa (5 pestañas)
+│   ├── inference.py            #     Carga del modelo, metadatos y preprocesamiento
+│   └── detector.py             #     Clase TrayDetector para captura automática y estabilidad
 │
 ├── docs/                       # 📚  Documentación adicional
 │   └── analisis_viabilidad.md  #     Análisis de viabilidad técnica
@@ -130,6 +131,9 @@ Caso_comedor_U/
 │   ├── training_curves.png     #     Curvas de loss/métricas v2
 │   ├── pred_epoch*_val.png     #     Predicciones por época v2
 │   └── resultados_v1/          #     Resultados históricos v1
+│
+├── data/                       # 📁  Archivos de registro y base de datos
+│   └── registro_predicciones.csv #   Historial de capturas automáticas
 │
 └── dataset/                    # 🗂️  Dataset (NO incluido — descargar con roboflow_download.py)
     ├── train/  {images/, masks/}
@@ -287,16 +291,19 @@ Genera `results/test_results.json` con todas las métricas del conjunto test.
 python -m streamlit run app/main.py
 ```
 
-Abre `http://localhost:8501`. La app incluye 4 pestañas:
+Abre `http://localhost:8501`. La app incluye 5 pestañas principales:
 
 | Pestaña | Descripción |
 |---------|-------------|
-| 🔍 **Probar Modelo** | Sube una imagen → máscara predicha + % de comida. Leyenda dinámica. |
+| 🔍 **Probar Modelo** | Sube una imagen o usa la **Cámara Local**. Permite inferencia en vivo, captura manual o **Captura Automática Inteligente**. |
+| 📋 **Historial de Capturas** | Muestra los registros persistentes guardados en `registro_predicciones.csv` con gráficas y filtros por fecha. |
 | 📈 **Curvas de Entrenamiento** | Gráfica interactiva de loss/métricas + tabla CSV de la versión activa. |
 | 🎞️ **Evolución por Época** | Slider para ver predicciones epoch a epoch aisladas de la versión seleccionada. |
 | 📊 **Métricas Detalladas** | Gráficas por fase y estadísticas comparativas precisas. |
 
-Desde el **sidebar** puedes explorar todos los modelos disponibles en la carpeta `checkpoints/` (incluyendo subdirectorios). Al seleccionar uno, toda la interfaz, los colores, clases y gráficas se **adaptan automáticamente** usando los metadatos `.json` del modelo.
+**Modo de Captura Automática**: En la pestaña de pruebas, si activas la cámara local, puedes encender la captura automática. El sistema evalúa en tiempo real contornos (por color y forma) y la estabilidad de movimiento. Capturará la charola solo cuando esté perfectamente inmóvil y encuadrada.
+
+Desde el **sidebar** puedes calibrar la sensibilidad del detector en vivo, y explorar todos los modelos disponibles en la carpeta `checkpoints/` (incluyendo subdirectorios). Al seleccionar uno, toda la interfaz y las gráficas se **adaptan automáticamente** a los metadatos `.json` del modelo.
 
 ---
 
