@@ -354,7 +354,9 @@ def filter_records(
             continue
         if turno and turno != "Todos" and row.get("turno") != turno:
             continue
-        if not include_unregistered and (is_unregistered(row.get("menu")) or is_unregistered(row.get("turno"))):
+        if not include_unregistered and (
+            row.get("legacy") or is_unregistered(row.get("menu")) or is_unregistered(row.get("turno"))
+        ):
             continue
         filtered.append(row)
     return filtered

@@ -4,6 +4,14 @@ from pathlib import Path
 
 from app.data.repository import PredictionCsvRepository
 from app.data.schema import NO_RESIDUE_CLASS
+from app.views.dashboard import (
+    INCLUDE_UNREGISTERED_DEFAULT,
+    _build_bar_figure,
+    _build_trend_figure,
+    _food_average_dataframe,
+    _food_color_map,
+    _period_comparison_dataframe,
+)
 from app.stats.descriptive import (
     average_by_food_class,
     compare_current_previous_periods,
@@ -154,6 +162,26 @@ class DashboardStatsTests(unittest.TestCase):
         self.assertEqual(series[0]["fecha_label"], "01 jul.")
         self.assertNotIn(":", series[0]["fecha_label"])
 
+    def test_daily_series_returns_ordered_categorical_dates(self):
+        records = prepare_records(
+            [
+                row(2, "2026-07-11 18:00:00", total=20),
+                row(1, "2026-07-10 00:00:00", total=10),
+            ]
+        )
+        series = daily_series(records)
+
+        self.assertEqual([item["fecha_label"] for item in series], ["10 jul.", "11 jul."])
+        self.assertTrue(all(":" not in item["fecha_label"] for item in series))
+
+    def test_trend_figure_uses_categorical_axis_without_hours(self):
+        data = __import__("pandas").DataFrame(daily_series(self.records()))
+        fig = _build_trend_figure(data)
+
+        self.assertEqual(fig.layout.xaxis.type, "category")
+        self.assertEqual(tuple(fig.layout.xaxis.categoryarray), ("01 jul.", "02 jul.", "03 jul."))
+        self.assertTrue(all(":" not in str(value) for value in fig.data[0].x))
+
     def test_format_day_label_uses_date_only(self):
         self.assertEqual(format_day_label(self.records()[0]["fecha"]), "01 jul.")
 
@@ -222,6 +250,7 @@ class DashboardStatsTests(unittest.TestCase):
 
         self.assertEqual(summary["kind"], "current_only")
         self.assertIn("periodo anterior", summary["message"])
+        self.assertIsNone(_period_comparison_dataframe(summary))
 
     def test_period_summary_chart_with_both_periods(self):
         records = prepare_records(
@@ -235,6 +264,7 @@ class DashboardStatsTests(unittest.TestCase):
         self.assertEqual(summary["kind"], "chart")
         self.assertEqual(summary["direction"], "aumento")
         self.assertEqual(summary["comparison"].absolute_difference, 10)
+        self.assertEqual(len(_period_comparison_dataframe(summary)), 2)
 
     def test_period_summary_handles_previous_zero_without_relative_change(self):
         records = prepare_records(
@@ -298,6 +328,24 @@ class DashboardStatsTests(unittest.TestCase):
         self.assertEqual([item["clase"] for item in rows], ["papa", "pollo", "arroz", "salsa"])
         self.assertNotIn("fondo", [item["clase"] for item in rows])
 
+    def test_food_average_chart_uses_distinct_configured_colors(self):
+        data = _food_average_dataframe(self.records())
+        fig = _build_bar_figure(
+            data,
+            x="etiqueta",
+            y="area_visual_pct",
+            y_label="% del area visual de la imagen evaluada",
+            color="color_key",
+            color_map=_food_color_map(),
+        )
+        colors_by_class = {trace.name: trace.marker.color for trace in fig.data}
+
+        self.assertEqual(colors_by_class["arroz"], _food_color_map()["arroz"])
+        self.assertEqual(colors_by_class["papa"], _food_color_map()["papa"])
+        self.assertEqual(colors_by_class["pollo"], _food_color_map()["pollo"])
+        self.assertEqual(colors_by_class["salsa"], _food_color_map()["salsa"])
+        self.assertEqual(len(set(colors_by_class.values())), 4)
+
     def test_relative_food_participation_sums_to_one_hundred(self):
         summary = relative_food_participation(self.records())
         total = sum(item["participacion_pct"] for item in summary["items"])
@@ -353,6 +401,31 @@ class DashboardStatsTests(unittest.TestCase):
         self.assertEqual(item["n"], 2)
         self.assertEqual(item["mediana"], 15)
 
+    def test_include_unregistered_is_disabled_by_default(self):
+        self.assertFalse(INCLUDE_UNREGISTERED_DEFAULT)
+
+    def test_operational_filter_excludes_legacy_by_default(self):
+        legacy_with_context = row(
+            "legacy-context",
+            "2026-07-01 12:00:00",
+            menu="Menu A",
+            turno="Almuerzo",
+            fuente="legacy",
+            total=50,
+        )
+        records = prepare_records([legacy_with_context, row(1, "2026-07-02 12:00:00", total=20)])
+        filtered = filter_records(records, include_unregistered=False)
+
+        self.assertEqual(len(filtered), 1)
+        self.assertEqual(filtered[0]["id"], "id-1")
+
+    def test_manual_include_unregistered_keeps_legacy(self):
+        records = prepare_records([LEGACY_ROW, row(1, "2026-07-02 12:00:00", total=20)])
+        filtered = filter_records(records, include_unregistered=True)
+
+        self.assertEqual(count_summary(filtered)["legacy"], 1)
+        self.assertEqual(len(filtered), 2)
+
     def test_legacy_compatibility_through_repository(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -402,6 +475,7 @@ class DashboardStatsTests(unittest.TestCase):
 
         self.assertFalse(at.exception)
         self.assertTrue(any("Panel Ejecutivo" in tab.label for tab in at.tabs))
+        self.assertTrue(any(cb.label == "Incluir No registrado" and cb.value is False for cb in at.checkbox))
 
 
 if __name__ == "__main__":

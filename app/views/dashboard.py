@@ -39,6 +39,7 @@ CARD_COLORS = {
     "green": "#15803d",
     "slate": "#334155",
 }
+INCLUDE_UNREGISTERED_DEFAULT = False
 
 
 def _fmt_pct(value: float | None) -> str:
@@ -101,26 +102,89 @@ def _plot_bar(
     height: int = 320,
 ) -> None:
     if px is not None:
-        fig = px.bar(
+        fig = _build_bar_figure(
             data,
             x=x,
             y=y,
-            text=y,
+            y_label=y_label,
+            text_template=text_template,
             color=color,
-            color_discrete_map=color_map,
-            labels={x: "", y: y_label},
+            color_map=color_map,
+            integer_y=integer_y,
             hover_data=hover_data,
+            height=height,
         )
-        fig.update_traces(texttemplate=text_template, textposition="outside")
-        fig.update_layout(height=height, margin=dict(l=20, r=20, t=24, b=20), showlegend=False)
-        fig.update_yaxes(rangemode="tozero")
-        if integer_y:
-            fig.update_yaxes(dtick=1, tickformat="d")
-        else:
-            fig.update_yaxes(ticksuffix="%")
         st.plotly_chart(fig, width="stretch")
     else:
         st.bar_chart(data.set_index(x)[y])
+
+
+def _build_bar_figure(
+    data: pd.DataFrame,
+    *,
+    x: str,
+    y: str,
+    y_label: str,
+    text_template: str = "%{text:.2f}",
+    color: str | None = None,
+    color_map: dict[str, str] | None = None,
+    integer_y: bool = False,
+    hover_data: list[str] | None = None,
+    height: int = 320,
+):
+    fig = px.bar(
+        data,
+        x=x,
+        y=y,
+        text=y,
+        color=color,
+        color_discrete_map=color_map,
+        labels={x: "", y: y_label},
+        hover_data=hover_data,
+    )
+    fig.update_traces(texttemplate=text_template, textposition="outside")
+    fig.update_layout(height=height, margin=dict(l=20, r=20, t=24, b=20), showlegend=False)
+    fig.update_yaxes(rangemode="tozero")
+    if integer_y:
+        fig.update_yaxes(dtick=1, tickformat="d")
+    else:
+        fig.update_yaxes(ticksuffix="%")
+    return fig
+
+
+def _food_average_dataframe(records: list[dict[str, Any]]) -> pd.DataFrame:
+    data = pd.DataFrame(sorted_food_averages(records))
+    if not data.empty:
+        data["color_key"] = data["clase"]
+    return data
+
+
+def _build_trend_figure(data: pd.DataFrame):
+    fig = px.line(
+        data,
+        x="fecha_label",
+        y="residuo_visual_promedio",
+        markers=True,
+        labels={"fecha_label": "Fecha", "residuo_visual_promedio": "Residuo visual promedio (%)"},
+        hover_data={"n": True, "fecha": True, "fecha_label": False},
+    )
+    category_order = data["fecha_label"].tolist()
+    fig.update_layout(height=320, margin=dict(l=20, r=20, t=24, b=20))
+    fig.update_xaxes(type="category", categoryorder="array", categoryarray=category_order)
+    fig.update_yaxes(ticksuffix="%", rangemode="tozero")
+    return fig
+
+
+def _period_comparison_dataframe(summary: dict[str, Any]) -> pd.DataFrame | None:
+    if summary.get("kind") != "chart":
+        return None
+    comparison = summary["comparison"]
+    return pd.DataFrame(
+        [
+            {"Periodo": "Anterior", "Residuo visual promedio": comparison.previous_value, "n": comparison.previous_n},
+            {"Periodo": "Actual", "Residuo visual promedio": comparison.current_value, "n": comparison.current_n},
+        ]
+    )
 
 
 def _render_food_chart(records: list[dict[str, Any]]) -> None:
@@ -136,12 +200,10 @@ def _render_food_chart(records: list[dict[str, Any]]) -> None:
     )
 
     if mode == "Area respecto a la imagen":
-        rows = sorted_food_averages(records)
-        data = pd.DataFrame(rows)
+        data = _food_average_dataframe(records)
         if data.empty or float(data["area_visual_pct"].sum()) <= 0:
             st.info("Sin alimento detectado en los registros filtrados.")
             return
-        data["color_key"] = data["clase"]
         st.caption(f"n={len(records)} registros. Unidad: % del area visual de la imagen evaluada.")
         _plot_bar(
             data,
@@ -211,17 +273,7 @@ def _render_trend(records: list[dict[str, Any]]) -> None:
     data = pd.DataFrame(summary["series"])
     st.caption(f"n={summary['n']} registros agrupados en {summary['days']} dias.")
     if px is not None:
-        fig = px.line(
-            data,
-            x="fecha_label",
-            y="residuo_visual_promedio",
-            markers=True,
-            labels={"fecha_label": "Fecha", "residuo_visual_promedio": "Residuo visual promedio (%)"},
-            hover_data={"n": True, "fecha": False, "fecha_label": True},
-        )
-        fig.update_layout(height=320, margin=dict(l=20, r=20, t=24, b=20))
-        fig.update_yaxes(ticksuffix="%", rangemode="tozero")
-        st.plotly_chart(fig, width="stretch")
+        st.plotly_chart(_build_trend_figure(data), width="stretch")
     else:
         st.line_chart(data.set_index("fecha_label")["residuo_visual_promedio"])
 
@@ -242,12 +294,10 @@ def _render_period_comparison(records: list[dict[str, Any]]) -> None:
         )
         return
 
-    data = pd.DataFrame(
-        [
-            {"Periodo": "Anterior", "Residuo visual promedio": comparison.previous_value, "n": comparison.previous_n},
-            {"Periodo": "Actual", "Residuo visual promedio": comparison.current_value, "n": comparison.current_n},
-        ]
-    )
+    data = _period_comparison_dataframe(summary)
+    if data is None:
+        st.info(summary["message"])
+        return
     _plot_bar(
         data,
         x="Periodo",
@@ -304,6 +354,19 @@ def _render_empty_state(records: list[dict[str, Any]], summary: dict[str, int]) 
         )
 
 
+def _render_legacy_notice(summary_all: dict[str, int], include_unregistered: bool) -> None:
+    if summary_all["legacy"] == 0:
+        return
+    if include_unregistered:
+        st.info(
+            f"Se incluyen {summary_all['legacy']} registros historicos sin contexto operativo como referencia tecnica."
+        )
+    else:
+        st.warning(
+            f"{summary_all['legacy']} registros historicos sin menu ni turno estan excluidos por defecto del panel operativo."
+        )
+
+
 def render_dashboard(repository: PredictionCsvRepository | None = None) -> None:
     repository = repository or PredictionCsvRepository(Path(config.PREDICTIONS_LOG_CSV))
     try:
@@ -343,7 +406,11 @@ def render_dashboard(repository: PredictionCsvRepository | None = None) -> None:
         with f3:
             selected_turno = st.selectbox("Turno", _available_values(records, "turno"), key="dashboard_turno")
         with f4:
-            include_unregistered = st.checkbox("Incluir No registrado", value=True, key="dashboard_include_unregistered")
+            include_unregistered = st.checkbox(
+                "Incluir No registrado",
+                value=INCLUDE_UNREGISTERED_DEFAULT,
+                key="dashboard_include_unregistered",
+            )
 
     start_date = end_date = None
     if isinstance(selected_range, tuple) and len(selected_range) == 2:
@@ -370,6 +437,7 @@ def render_dashboard(repository: PredictionCsvRepository | None = None) -> None:
     )
 
     st.caption(f"Registros filtrados: {summary_filtered['total']} de {summary_all['total']}.")
+    _render_legacy_notice(summary_all, include_unregistered)
 
     k1, k2, k3, k4 = st.columns(4)
     with k1:
@@ -394,7 +462,12 @@ def render_dashboard(repository: PredictionCsvRepository | None = None) -> None:
     with k7:
         _metric_card("Estado evidencia", evidence["status"], "Umbral operativo provisional.", CARD_COLORS["teal"])
     with k8:
-        _metric_card("Sin contexto operativo", str(summary_filtered["legacy"]), "No se atribuyen a menu o turno.", CARD_COLORS["amber"])
+        _metric_card(
+            "Sin contexto operativo",
+            str(summary_all["legacy"]),
+            "Total historico no atribuido a menu o turno.",
+            CARD_COLORS["amber"],
+        )
 
     st.info(
         "Los umbrales de evidencia son provisionales: "
@@ -405,7 +478,10 @@ def render_dashboard(repository: PredictionCsvRepository | None = None) -> None:
     )
 
     if not filtered:
-        st.info("Los filtros actuales no tienen registros. Ajuste fecha, menu, turno o la inclusion de No registrado.")
+        st.info(
+            "No hay registros contextualizados para los filtros seleccionados. "
+            "Puede incluir registros historicos sin menu ni turno para una referencia tecnica."
+        )
         return
 
     interp = limited_interpretation(
