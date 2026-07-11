@@ -5,10 +5,8 @@ Soporta múltiples modelos con distintas clases de segmentación mediante
 metadatos JSON asociados a cada checkpoint.
 """
 
-import csv
 import os
 import sys
-from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -32,6 +30,7 @@ from app.inference import (
     mask_to_rgb,
 )
 from app.detector import TrayDetector, TrayState
+from app.data import PredictionCsvRepository
 
 # ============================================================
 # CONFIGURACIÓN DE PÁGINA
@@ -117,6 +116,16 @@ def _save_prediction(stats: dict, meta: dict) -> None:
     Persiste los resultados de una inferencia en el CSV histórico.
     Crea el archivo con cabeceras si no existe.
     """
+    repository = PredictionCsvRepository(config.PREDICTIONS_LOG_CSV)
+    repository.append_prediction(
+        stats=stats,
+        meta=meta,
+        checkpoint=globals().get("selected_ckpt", ""),
+        fuente_imagen="opencv_auto",
+        observaciones="Registro generado desde captura automatica",
+    )
+    return
+
     csv_path = config.PREDICTIONS_LOG_CSV
     file_exists = os.path.exists(csv_path)
 
@@ -873,13 +882,25 @@ with tab_history:
     st.markdown("#### 📋 Registro Histórico de Capturas Automáticas")
 
     hist_path = config.PREDICTIONS_LOG_CSV
-    if not os.path.exists(hist_path):
+    history_repository = PredictionCsvRepository(hist_path)
+    try:
+        history_records = history_repository.export_records()
+    except Exception as exc:
+        st.error(f"No se pudo leer el historial de capturas: {exc}")
+        history_records = []
+
+    if not history_records:
         st.info(
             "Aún no hay capturas registradas. "
             "Usa el modo **🤖 Captura Automática** en la cámara local para comenzar."
         )
     else:
-        df_hist = pd.read_csv(hist_path, parse_dates=["fecha_hora"])
+        df_hist = pd.DataFrame(history_records)
+        df_hist["fecha_hora"] = pd.to_datetime(df_hist["fecha_hora"], errors="coerce")
+        df_hist["total_comida_pct"] = pd.to_numeric(
+            df_hist["residuo_visual_total_pct"],
+            errors="coerce",
+        ).fillna(0.0)
 
         if df_hist.empty:
             st.info("El archivo de registro existe pero no contiene datos aún.")

@@ -1,5 +1,5 @@
-fecha_hora,modelo,fondo,arroz,papa,pollo,salsa,total_comida_pct
-2026-07-10 13:12:23,Smaller U-Net v2 — Comedor UNCP,99.93,0.01,0.01,0.02,0.04,0.08
-2026-07-10 13:14:24,Smaller U-Net v2 — Comedor UNCP,99.94,0.03,0.0,0.01,0.02,0.06
-2026-07-10 13:42:02,Smaller U-Net v2 — Comedor UNCP,99.47,0.01,0.49,0.02,0.01,0.53
-2026-07-10 13:42:31,Smaller U-Net v2 — Comedor UNCP,99.98,0.01,0.0,0.0,0.01,0.02
+id,fecha_hora,menu,turno,fuente_imagen,imagen_id,checkpoint,modelo_version,fondo_pct,arroz_pct,papa_pct,pollo_pct,salsa_pct,clase_predominante,residuo_visual_total_pct,calidad_captura,observaciones,created_at
+legacy-fa18b56c02d46b9e,2026-07-10 13:12:23,No registrado,No registrado,legacy,,,Smaller U-Net v2 — Comedor UNCP,99.93,0.01,0.01,0.02,0.04,salsa,0.08,,Registro migrado desde esquema anterior,
+legacy-610fb0867310911e,2026-07-10 13:14:24,No registrado,No registrado,legacy,,,Smaller U-Net v2 — Comedor UNCP,99.94,0.03,0,0.01,0.02,arroz,0.06,,Registro migrado desde esquema anterior,
+legacy-cd4bbfc9026fb9c3,2026-07-10 13:42:02,No registrado,No registrado,legacy,,,Smaller U-Net v2 — Comedor UNCP,99.47,0.01,0.49,0.02,0.01,papa,0.53,,Registro migrado desde esquema anterior,
+legacy-6eb946f8619308f0,2026-07-10 13:42:31,No registrado,No registrado,legacy,,,Smaller U-Net v2 — Comedor UNCP,99.98,0.01,0,0,0.01,arroz,0.02,,Registro migrado desde esquema anterior,

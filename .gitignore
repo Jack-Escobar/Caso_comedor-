@@ -71,6 +71,7 @@ dmypy.json
 # Archivos temporales de Windows
 *.tmp
 *.bak
+*.fase1.bak
 Thumbs.db
 
 # Distribución
