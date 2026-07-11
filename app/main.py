@@ -25,6 +25,7 @@ from app.inference import (
     load_metadata,
 )
 from app.data import PredictionCsvRepository
+from app.views.dashboard import render_dashboard
 from app.views.new_analysis import render_new_analysis
 
 # ============================================================
@@ -226,17 +227,22 @@ st.markdown("""
 # ============================================================
 # PESTAÑAS PRINCIPALES
 # ============================================================
-tab_inference, tab_history, tab_curves, tab_evolution, tab_metrics = st.tabs([
-    "🔍 Probar Modelo",
-    "📋 Historial de Capturas",
-    "📈 Curvas de Entrenamiento",
-    "🎞️ Evolución por Época",
-    "📊 Métricas Detalladas",
+tab_dashboard, tab_inference, tab_history, tab_curves, tab_evolution, tab_metrics = st.tabs([
+    "Panel Ejecutivo",
+    "Nuevo Analisis",
+    "Historial",
+    "Curvas",
+    "Epocas",
+    "Metricas",
 ])
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# TAB 1 — PRUEBA DEL MODELO
+with tab_dashboard:
+    render_dashboard()
+
+
+# TAB 2 — PRUEBA DEL MODELO
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 with tab_inference:
     render_new_analysis(

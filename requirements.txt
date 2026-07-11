@@ -32,3 +32,4 @@ python-dotenv>=1.0.0
 
 # Aplicación web
 streamlit>=1.35.0
+plotly>=5.20.0
