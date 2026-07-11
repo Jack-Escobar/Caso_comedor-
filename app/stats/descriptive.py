@@ -12,6 +12,20 @@ NO_RESIDUE_CLASS = "sin_residuo_detectado"
 UNREGISTERED_VALUES = {"", "No registrado", "no registrado", "legacy", "desconocido"}
 INSUFFICIENT_THRESHOLD = 10
 OPERATIVE_THRESHOLD = 20
+MONTH_LABELS = {
+    1: "ene.",
+    2: "feb.",
+    3: "mar.",
+    4: "abr.",
+    5: "may.",
+    6: "jun.",
+    7: "jul.",
+    8: "ago.",
+    9: "sep.",
+    10: "oct.",
+    11: "nov.",
+    12: "dic.",
+}
 
 
 @dataclass(frozen=True)
@@ -27,6 +41,21 @@ class PeriodComparison:
 
 def normalize_text(value: Any) -> str:
     return " ".join(str(value or "").split())
+
+
+def display_class_name(value: Any) -> str:
+    text = normalize_text(value)
+    if text == NO_RESIDUE_CLASS:
+        return "Sin residuo detectado"
+    return text.capitalize() if text else "Sin dato"
+
+
+def format_day_label(value: date) -> str:
+    return f"{value.day:02d} {MONTH_LABELS[value.month]}"
+
+
+def safe_percent(value: Any) -> float:
+    return parse_float(value) or 0.0
 
 
 def parse_float(value: Any) -> float | None:
@@ -192,6 +221,47 @@ def average_by_food_class(records: list[dict[str, Any]]) -> dict[str, float]:
     }
 
 
+def sorted_food_averages(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    averages = average_by_food_class(records)
+    rows = [
+        {
+            "clase": name,
+            "etiqueta": display_class_name(name),
+            "area_visual_pct": averages[name],
+            "n": len(records),
+        }
+        for name in FOOD_CLASSES
+    ]
+    return sorted(rows, key=lambda row: (-row["area_visual_pct"], row["clase"]))
+
+
+def relative_food_participation(records: list[dict[str, Any]]) -> dict[str, Any]:
+    foods = sorted_food_averages(records)
+    total_food = sum(row["area_visual_pct"] for row in foods)
+    if total_food <= 0:
+        return {
+            "kind": "empty",
+            "n": len(records),
+            "total_food_area_pct": 0.0,
+            "items": [],
+            "message": "Sin alimento detectado.",
+        }
+    items = [
+        {
+            **row,
+            "participacion_pct": 100.0 * row["area_visual_pct"] / total_food,
+        }
+        for row in foods
+    ]
+    return {
+        "kind": "chart",
+        "n": len(records),
+        "total_food_area_pct": total_food,
+        "items": items,
+        "message": "",
+    }
+
+
 def daily_series(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     grouped: dict[date, list[dict[str, Any]]] = {}
     for row in records:
@@ -203,8 +273,61 @@ def daily_series(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     series = []
     for day in sorted(grouped):
         stats = descriptive_stats(grouped[day])
-        series.append({"fecha": day, "n": stats["n"], "residuo_visual_promedio": stats["mean"]})
+        series.append(
+            {
+                "fecha": day,
+                "fecha_label": format_day_label(day),
+                "n": stats["n"],
+                "residuo_visual_promedio": stats["mean"],
+            }
+        )
     return series
+
+
+def trend_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
+    series = daily_series(records)
+    total_n = sum(int(row["n"]) for row in series)
+    if total_n == 0:
+        return {"kind": "empty", "n": 0, "days": 0, "series": [], "message": "Aun no hay suficientes registros para mostrar una tendencia."}
+    if len(series) == 1:
+        point = series[0]
+        return {
+            "kind": "single",
+            "n": total_n,
+            "days": 1,
+            "series": series,
+            "message": (
+                "Existe una sola observacion diaria; todavia no puede evaluarse una tendencia. "
+                f"{point['fecha_label']}: {point['residuo_visual_promedio']:.2f}%."
+            ),
+        }
+    return {"kind": "chart", "n": total_n, "days": len(series), "series": series, "message": ""}
+
+
+def predominant_distribution_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
+    counts = predominant_frequency(records)
+    items = [
+        {
+            "clase": cls,
+            "etiqueta": display_class_name(cls),
+            "frecuencia": int(count),
+        }
+        for cls, count in counts.items()
+        if int(count) > 0
+    ]
+    items.sort(key=lambda row: (-row["frecuencia"], row["etiqueta"]))
+    n = sum(row["frecuencia"] for row in items)
+    if n == 0:
+        return {"kind": "empty", "n": 0, "items": [], "message": "Sin datos."}
+    if n <= 2:
+        top = items[0]
+        return {
+            "kind": "single",
+            "n": n,
+            "items": items,
+            "message": f"{top['etiqueta']} fue predominante en {top['frecuencia']} de {n} analisis.",
+        }
+    return {"kind": "chart", "n": n, "items": items, "message": ""}
 
 
 def filter_records(
@@ -257,6 +380,40 @@ def evidence_state(n: int, insufficient_threshold: int = INSUFFICIENT_THRESHOLD,
     }
 
 
+def group_average(records: list[dict[str, Any]], field: str) -> dict[str, Any]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in records:
+        value = normalize_text(row.get(field))
+        if is_unregistered(value):
+            continue
+        grouped.setdefault(value, []).append(row)
+
+    items = []
+    for value, group in grouped.items():
+        stats = descriptive_stats(group)
+        if stats["n"] == 0:
+            continue
+        items.append(
+            {
+                field: value,
+                "promedio": stats["mean"],
+                "mediana": stats["median"],
+                "n": stats["n"],
+            }
+        )
+    items.sort(key=lambda row: (-(row["promedio"] or 0), row[field]))
+    if not items:
+        return {"kind": "empty", "items": [], "message": f"Todavia no existen registros con {field} para comparar."}
+    if len(items) == 1:
+        item = items[0]
+        return {
+            "kind": "single",
+            "items": items,
+            "message": f"Solo existe un {field} con datos: {item[field]} (n={item['n']}, promedio {item['promedio']:.2f}%).",
+        }
+    return {"kind": "chart", "items": items, "message": ""}
+
+
 def compare_current_previous_periods(records: list[dict[str, Any]], days: int = 7) -> PeriodComparison:
     dated = [row for row in records if row.get("fecha") is not None]
     if not dated:
@@ -275,6 +432,32 @@ def compare_current_previous_periods(records: list[dict[str, Any]], days: int = 
     previous_was_zero = previous_mean == 0
     pct_change = None if previous_was_zero else (diff / previous_mean) * 100
     return PeriodComparison(current_mean, previous_mean, diff, pct_change, len(current), len(previous), previous_was_zero)
+
+
+def period_comparison_summary(records: list[dict[str, Any]], days: int = 7) -> dict[str, Any]:
+    comparison = compare_current_previous_periods(records, days)
+    if comparison.current_n == 0:
+        return {"kind": "empty", "comparison": comparison, "message": "El periodo actual no tiene registros."}
+    if comparison.previous_n == 0:
+        return {
+            "kind": "current_only",
+            "comparison": comparison,
+            "message": "Aun no existe un periodo anterior comparable.",
+        }
+    if comparison.absolute_difference is None:
+        return {"kind": "empty", "comparison": comparison, "message": "Se necesita al menos otro periodo para realizar la comparacion."}
+    if abs(comparison.absolute_difference) < 1e-9:
+        direction = "se mantuvo"
+    elif comparison.absolute_difference > 0:
+        direction = "aumento"
+    else:
+        direction = "disminuyo"
+    return {
+        "kind": "chart",
+        "comparison": comparison,
+        "direction": direction,
+        "message": f"El residuo visual {direction} {abs(comparison.absolute_difference):.2f} puntos porcentuales.",
+    }
 
 
 def limited_interpretation(

@@ -84,6 +84,13 @@ TURNOS = ["Desayuno", "Almuerzo", "Cena", OTHER_OPTION_LABEL]
 OBSERVACIONES_MAX_LEN = 500
 EVIDENCE_INSUFFICIENT_THRESHOLD = 10
 EVIDENCE_OPERATIVE_THRESHOLD = 20
+FOOD_CLASS_COLOR_MAP = {
+    "arroz": "#f0f0f0",
+    "papa": "#e6be50",
+    "pollo": "#b46e3c",
+    "salsa": "#dc3c32",
+    "sin_residuo_detectado": "#64748b",
+}
 
 # Pesos de clase para pérdida ponderada (ajustar si hay desbalance severo)
 CLASS_WEIGHTS = [1.0] * NUM_CLASSES

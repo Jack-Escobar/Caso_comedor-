@@ -10,12 +10,20 @@ from app.stats.descriptive import (
     count_summary,
     daily_series,
     descriptive_stats,
+    display_class_name,
     evidence_state,
     filter_records,
+    format_day_label,
+    group_average,
+    period_comparison_summary,
     prepare_records,
     predominant_class,
+    predominant_distribution_summary,
     predominant_frequency,
     predominant_from_food_values,
+    relative_food_participation,
+    sorted_food_averages,
+    trend_summary,
 )
 
 
@@ -131,6 +139,42 @@ class DashboardStatsTests(unittest.TestCase):
         self.assertEqual(len(series), 3)
         self.assertEqual(series[0]["n"], 1)
 
+    def test_daily_grouping_aggregates_same_day_and_formats_label(self):
+        records = prepare_records(
+            [
+                row(1, "2026-07-01 08:00:00", total=10),
+                row(2, "2026-07-01 13:00:00", total=20),
+            ]
+        )
+        series = daily_series(records)
+
+        self.assertEqual(len(series), 1)
+        self.assertEqual(series[0]["n"], 2)
+        self.assertEqual(series[0]["residuo_visual_promedio"], 15)
+        self.assertEqual(series[0]["fecha_label"], "01 jul.")
+        self.assertNotIn(":", series[0]["fecha_label"])
+
+    def test_format_day_label_uses_date_only(self):
+        self.assertEqual(format_day_label(self.records()[0]["fecha"]), "01 jul.")
+
+    def test_trend_summary_empty_single_and_chart(self):
+        self.assertEqual(trend_summary([])["kind"], "empty")
+        self.assertEqual(trend_summary(self.records()[:1])["kind"], "single")
+        self.assertEqual(trend_summary(self.records())["kind"], "chart")
+
+    def test_trend_summary_does_not_split_same_day_observations(self):
+        records = prepare_records(
+            [
+                row(1, "2026-07-01 08:00:00", total=10),
+                row(2, "2026-07-01 13:00:00", total=20),
+            ]
+        )
+        summary = trend_summary(records)
+
+        self.assertEqual(summary["kind"], "single")
+        self.assertEqual(summary["days"], 1)
+        self.assertEqual(summary["n"], 2)
+
     def test_filter_by_date(self):
         filtered = filter_records(self.records(), start_date=self.records()[1]["fecha"], end_date=self.records()[1]["fecha"])
 
@@ -173,6 +217,38 @@ class DashboardStatsTests(unittest.TestCase):
         self.assertTrue(comparison.previous_was_zero)
         self.assertIsNone(comparison.percentage_change)
 
+    def test_period_summary_requires_previous_period(self):
+        summary = period_comparison_summary(prepare_records([row(1, "2026-07-03 12:00:00")]), days=1)
+
+        self.assertEqual(summary["kind"], "current_only")
+        self.assertIn("periodo anterior", summary["message"])
+
+    def test_period_summary_chart_with_both_periods(self):
+        records = prepare_records(
+            [
+                row(1, "2026-07-01 12:00:00", total=10),
+                row(2, "2026-07-02 12:00:00", total=20),
+            ]
+        )
+        summary = period_comparison_summary(records, days=1)
+
+        self.assertEqual(summary["kind"], "chart")
+        self.assertEqual(summary["direction"], "aumento")
+        self.assertEqual(summary["comparison"].absolute_difference, 10)
+
+    def test_period_summary_handles_previous_zero_without_relative_change(self):
+        records = prepare_records(
+            [
+                row(1, "2026-07-01 12:00:00", total=0, arroz=0, papa=0, pollo=0, salsa=0),
+                row(2, "2026-07-02 12:00:00", total=20),
+            ]
+        )
+        summary = period_comparison_summary(records, days=1)
+
+        self.assertEqual(summary["kind"], "chart")
+        self.assertTrue(summary["comparison"].previous_was_zero)
+        self.assertIsNone(summary["comparison"].percentage_change)
+
     def test_evidence_insufficient(self):
         state = evidence_state(4)
 
@@ -200,6 +276,82 @@ class DashboardStatsTests(unittest.TestCase):
 
         self.assertEqual(predominant_frequency(records)["arroz"], 1)
         self.assertIn("papa", average_by_food_class(records))
+
+    def test_predominant_distribution_empty_single_and_chart(self):
+        self.assertEqual(predominant_distribution_summary([])["kind"], "empty")
+        self.assertEqual(predominant_distribution_summary(self.records()[:1])["kind"], "single")
+        self.assertEqual(predominant_distribution_summary(self.records())["kind"], "chart")
+
+    def test_predominant_distribution_uses_display_labels(self):
+        records = prepare_records([row(1, "2026-07-01 12:00:00", total=0, arroz=0, papa=0, pollo=0, salsa=0)])
+        summary = predominant_distribution_summary(records)
+
+        self.assertEqual(summary["items"][0]["etiqueta"], "Sin residuo detectado")
+        self.assertNotIn("_", summary["items"][0]["etiqueta"])
+
+    def test_display_class_name_hides_internal_no_residue_code(self):
+        self.assertEqual(display_class_name(NO_RESIDUE_CLASS), "Sin residuo detectado")
+
+    def test_sorted_food_averages_descending_without_background(self):
+        rows = sorted_food_averages(self.records())
+
+        self.assertEqual([item["clase"] for item in rows], ["papa", "pollo", "arroz", "salsa"])
+        self.assertNotIn("fondo", [item["clase"] for item in rows])
+
+    def test_relative_food_participation_sums_to_one_hundred(self):
+        summary = relative_food_participation(self.records())
+        total = sum(item["participacion_pct"] for item in summary["items"])
+
+        self.assertEqual(summary["kind"], "chart")
+        self.assertAlmostEqual(total, 100.0, places=6)
+
+    def test_relative_food_participation_handles_zero_food(self):
+        records = prepare_records([row(1, "2026-07-01 12:00:00", total=0, arroz=0, papa=0, pollo=0, salsa=0)])
+        summary = relative_food_participation(records)
+
+        self.assertEqual(summary["kind"], "empty")
+        self.assertEqual(summary["items"], [])
+
+    def test_group_average_excludes_unregistered_menu(self):
+        records = prepare_records(
+            [
+                row(1, "2026-07-01 12:00:00", menu="No registrado", total=50),
+                row(2, "2026-07-02 12:00:00", menu="Menu A", total=20),
+            ]
+        )
+        summary = group_average(records, "menu")
+
+        self.assertEqual(summary["kind"], "single")
+        self.assertEqual(summary["items"][0]["menu"], "Menu A")
+
+    def test_group_average_menu_and_turno_sort_descending(self):
+        records = prepare_records(
+            [
+                row(1, "2026-07-01 12:00:00", menu="Menu Bajo", turno="Almuerzo", total=10),
+                row(2, "2026-07-02 12:00:00", menu="Menu Alto", turno="Cena", total=30),
+                row(3, "2026-07-03 12:00:00", menu="Menu Alto", turno="Cena", total=50),
+            ]
+        )
+        menu_summary = group_average(records, "menu")
+        turno_summary = group_average(records, "turno")
+
+        self.assertEqual(menu_summary["kind"], "chart")
+        self.assertEqual(menu_summary["items"][0]["menu"], "Menu Alto")
+        self.assertEqual(turno_summary["items"][0]["turno"], "Cena")
+
+    def test_group_average_empty_when_only_unregistered(self):
+        records = prepare_records([LEGACY_ROW])
+        summary = group_average(records, "menu")
+
+        self.assertEqual(summary["kind"], "empty")
+        self.assertEqual(summary["items"], [])
+
+    def test_group_average_reports_median_and_sample_size(self):
+        summary = group_average(self.records(), "menu")
+        item = next(item for item in summary["items"] if item["menu"] == "Menu A")
+
+        self.assertEqual(item["n"], 2)
+        self.assertEqual(item["mediana"], 15)
 
     def test_legacy_compatibility_through_repository(self):
         tmp = tempfile.TemporaryDirectory()

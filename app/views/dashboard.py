@@ -10,18 +10,20 @@ import streamlit as st
 import config
 from app.data import PredictionCsvRepository
 from app.stats.descriptive import (
-    FOOD_CLASSES,
-    average_by_food_class,
-    compare_current_previous_periods,
     count_summary,
-    daily_series,
     descriptive_stats,
+    display_class_name,
     evidence_state,
     filter_records,
+    group_average,
     limited_interpretation,
+    period_comparison_summary,
     predominant_class,
-    predominant_frequency,
+    predominant_distribution_summary,
     prepare_records,
+    relative_food_participation,
+    sorted_food_averages,
+    trend_summary,
 )
 
 try:
@@ -47,6 +49,10 @@ def _fmt_date(value: Any) -> str:
     if value is None:
         return "Sin fecha"
     return value.strftime("%Y-%m-%d %H:%M") if hasattr(value, "strftime") else str(value)
+
+
+def _food_color_map() -> dict[str, str]:
+    return dict(getattr(config, "FOOD_CLASS_COLOR_MAP", {}))
 
 
 def _metric_card(label: str, value: str, help_text: str, color: str = "#1d4ed8") -> None:
@@ -81,76 +87,209 @@ def _date_bounds(records: list[dict[str, Any]]) -> tuple[date | None, date | Non
     return dates[0], dates[-1]
 
 
-def _render_bar(title: str, data: pd.DataFrame, x: str, y: str, y_label: str) -> None:
-    st.markdown(f"#### {title}")
-    if data.empty:
-        st.info("No hay datos suficientes para este grafico.")
-        return
+def _plot_bar(
+    data: pd.DataFrame,
+    *,
+    x: str,
+    y: str,
+    y_label: str,
+    text_template: str = "%{text:.2f}",
+    color: str | None = None,
+    color_map: dict[str, str] | None = None,
+    integer_y: bool = False,
+    hover_data: list[str] | None = None,
+    height: int = 320,
+) -> None:
     if px is not None:
-        fig = px.bar(data, x=x, y=y, text=y, labels={x: "", y: y_label})
-        fig.update_traces(texttemplate="%{text:.2f}", textposition="outside")
-        fig.update_layout(height=320, margin=dict(l=20, r=20, t=24, b=20), yaxis_ticksuffix="%")
-        st.plotly_chart(fig, use_container_width=True)
+        fig = px.bar(
+            data,
+            x=x,
+            y=y,
+            text=y,
+            color=color,
+            color_discrete_map=color_map,
+            labels={x: "", y: y_label},
+            hover_data=hover_data,
+        )
+        fig.update_traces(texttemplate=text_template, textposition="outside")
+        fig.update_layout(height=height, margin=dict(l=20, r=20, t=24, b=20), showlegend=False)
+        fig.update_yaxes(rangemode="tozero")
+        if integer_y:
+            fig.update_yaxes(dtick=1, tickformat="d")
+        else:
+            fig.update_yaxes(ticksuffix="%")
+        st.plotly_chart(fig, width="stretch")
     else:
         st.bar_chart(data.set_index(x)[y])
 
 
-def _render_line(title: str, data: pd.DataFrame) -> None:
-    st.markdown(f"#### {title}")
-    if data.empty:
-        st.info("No hay fechas validas para construir una tendencia.")
+def _render_food_chart(records: list[dict[str, Any]]) -> None:
+    st.markdown("#### Promedio por alimento")
+    mode = st.radio(
+        "Denominador",
+        ["Area respecto a la imagen", "Participacion dentro del alimento detectado"],
+        horizontal=True,
+        key="dashboard_food_denominator",
+    )
+    st.caption(
+        "Los porcentajes describen area visual estimada. No representan gramos, peso ni cantidad servida."
+    )
+
+    if mode == "Area respecto a la imagen":
+        rows = sorted_food_averages(records)
+        data = pd.DataFrame(rows)
+        if data.empty or float(data["area_visual_pct"].sum()) <= 0:
+            st.info("Sin alimento detectado en los registros filtrados.")
+            return
+        data["color_key"] = data["clase"]
+        st.caption(f"n={len(records)} registros. Unidad: % del area visual de la imagen evaluada.")
+        _plot_bar(
+            data,
+            x="etiqueta",
+            y="area_visual_pct",
+            y_label="% del area visual de la imagen evaluada",
+            color="color_key",
+            color_map=_food_color_map(),
+            hover_data=["n"],
+        )
         return
+
+    summary = relative_food_participation(records)
+    if summary["kind"] == "empty":
+        st.info(summary["message"])
+        return
+    data = pd.DataFrame(summary["items"])
+    data["color_key"] = data["clase"]
+    st.caption(
+        f"n={summary['n']} registros. Participacion relativa entre las cuatro clases de alimento detectadas."
+    )
+    _plot_bar(
+        data,
+        x="etiqueta",
+        y="participacion_pct",
+        y_label="% dentro del alimento visualmente detectado",
+        color="color_key",
+        color_map=_food_color_map(),
+        hover_data=["n", "area_visual_pct"],
+    )
+
+
+def _render_distribution(records: list[dict[str, Any]]) -> None:
+    st.markdown("#### Clases predominantes")
+    summary = predominant_distribution_summary(records)
+    if summary["kind"] == "empty":
+        st.info(summary["message"])
+        return
+    if summary["kind"] == "single":
+        _metric_card("Clase predominante", summary["items"][0]["etiqueta"], summary["message"], CARD_COLORS["blue"])
+        return
+    data = pd.DataFrame(summary["items"])
+    data["color_key"] = data["clase"]
+    st.caption(f"n={summary['n']} registros. Frecuencia absoluta por clase predominante.")
+    _plot_bar(
+        data,
+        x="etiqueta",
+        y="frecuencia",
+        y_label="Frecuencia",
+        text_template="%{text:.0f}",
+        color="color_key",
+        color_map=_food_color_map(),
+        integer_y=True,
+    )
+
+
+def _render_trend(records: list[dict[str, Any]]) -> None:
+    st.markdown("#### Tendencia diaria del residuo visual")
+    summary = trend_summary(records)
+    if summary["kind"] == "empty":
+        st.info(summary["message"])
+        return
+    if summary["kind"] == "single":
+        value = _fmt_pct(summary["series"][0]["residuo_visual_promedio"])
+        _metric_card("Un dia con datos", value, summary["message"], CARD_COLORS["slate"])
+        return
+    data = pd.DataFrame(summary["series"])
+    st.caption(f"n={summary['n']} registros agrupados en {summary['days']} dias.")
     if px is not None:
         fig = px.line(
             data,
-            x="fecha",
+            x="fecha_label",
             y="residuo_visual_promedio",
             markers=True,
-            labels={"fecha": "Fecha", "residuo_visual_promedio": "Residuo visual promedio (%)"},
+            labels={"fecha_label": "Fecha", "residuo_visual_promedio": "Residuo visual promedio (%)"},
+            hover_data={"n": True, "fecha": False, "fecha_label": True},
         )
-        fig.update_layout(height=320, margin=dict(l=20, r=20, t=24, b=20), yaxis_ticksuffix="%")
-        st.plotly_chart(fig, use_container_width=True)
+        fig.update_layout(height=320, margin=dict(l=20, r=20, t=24, b=20))
+        fig.update_yaxes(ticksuffix="%", rangemode="tozero")
+        st.plotly_chart(fig, width="stretch")
     else:
-        st.line_chart(data.set_index("fecha")["residuo_visual_promedio"])
+        st.line_chart(data.set_index("fecha_label")["residuo_visual_promedio"])
 
 
 def _render_period_comparison(records: list[dict[str, Any]]) -> None:
     st.markdown("#### Comparacion de periodos")
-    comparison = compare_current_previous_periods(records, days=7)
+    summary = period_comparison_summary(records, days=7)
+    comparison = summary["comparison"]
+    if summary["kind"] == "empty":
+        st.info(summary["message"])
+        return
+    if summary["kind"] == "current_only":
+        _metric_card(
+            "Periodo actual",
+            _fmt_pct(comparison.current_value),
+            f"{summary['message']} n actual={comparison.current_n}.",
+            CARD_COLORS["slate"],
+        )
+        return
+
     data = pd.DataFrame(
         [
             {"Periodo": "Anterior", "Residuo visual promedio": comparison.previous_value, "n": comparison.previous_n},
             {"Periodo": "Actual", "Residuo visual promedio": comparison.current_value, "n": comparison.current_n},
         ]
-    ).dropna(subset=["Residuo visual promedio"])
-    if data.empty:
-        st.info("No hay datos en ambos periodos de siete dias para comparar.")
-        return
-    if px is not None:
-        fig = px.bar(
-            data,
-            x="Periodo",
-            y="Residuo visual promedio",
-            text="n",
-            labels={"Residuo visual promedio": "Residuo visual promedio (%)"},
+    )
+    _plot_bar(
+        data,
+        x="Periodo",
+        y="Residuo visual promedio",
+        y_label="Residuo visual promedio (%)",
+        color="Periodo",
+        color_map={"Anterior": "#94a3b8", "Actual": "#1d4ed8"},
+        hover_data=["n"],
+        height=300,
+    )
+    if comparison.previous_was_zero:
+        st.caption(
+            f"{summary['message']} No se calcula porcentaje relativo porque el periodo anterior fue cero. "
+            f"Anterior n={comparison.previous_n}; actual n={comparison.current_n}."
         )
-        fig.update_layout(height=300, margin=dict(l=20, r=20, t=24, b=20), yaxis_ticksuffix="%")
-        st.plotly_chart(fig, use_container_width=True)
     else:
-        st.bar_chart(data.set_index("Periodo")["Residuo visual promedio"])
+        st.caption(
+            f"{summary['message']} Cambio relativo: {comparison.percentage_change:.2f}%. "
+            f"Anterior n={comparison.previous_n}; actual n={comparison.current_n}."
+        )
 
-    if comparison.absolute_difference is None:
-        st.caption("La diferencia no se calcula cuando falta uno de los periodos.")
-    elif comparison.previous_was_zero:
-        st.caption(
-            f"Diferencia actual vs anterior: {comparison.absolute_difference:.2f} puntos porcentuales. "
-            "No se calcula porcentaje de cambio porque el periodo anterior fue cero."
-        )
-    else:
-        st.caption(
-            f"Diferencia actual vs anterior: {comparison.absolute_difference:.2f} puntos porcentuales "
-            f"({comparison.percentage_change:.2f}% relativo)."
-        )
+
+def _render_group_average(title: str, records: list[dict[str, Any]], field: str) -> None:
+    st.markdown(f"#### {title}")
+    summary = group_average(records, field)
+    if summary["kind"] == "empty":
+        st.info(summary["message"])
+        return
+    if summary["kind"] == "single":
+        item = summary["items"][0]
+        _metric_card(str(item[field]), _fmt_pct(item["promedio"]), summary["message"], CARD_COLORS["teal"])
+        return
+    data = pd.DataFrame(summary["items"])
+    _plot_bar(
+        data,
+        x=field,
+        y="promedio",
+        y_label="Residuo visual promedio (%)",
+        color=field,
+        hover_data=["mediana", "n"],
+        height=300,
+    )
 
 
 def _render_empty_state(records: list[dict[str, Any]], summary: dict[str, int]) -> None:
@@ -161,7 +300,7 @@ def _render_empty_state(records: list[dict[str, Any]], summary: dict[str, int]) 
         return
     if summary["legacy"] == summary["total"] and summary["total"] > 0:
         st.warning(
-            "Historial tecnico/legacy: referencia global sin menu ni turno para decisiones operativas."
+            "Historial tecnico sin contexto operativo: referencia global sin menu ni turno para decisiones operativas."
         )
 
 
@@ -249,13 +388,13 @@ def render_dashboard(repository: PredictionCsvRepository | None = None) -> None:
 
     k5, k6, k7, k8 = st.columns(4)
     with k5:
-        _metric_card("Predominante", dominant, f"Sustento: {support} observaciones.", CARD_COLORS["blue"])
+        _metric_card("Predominante", display_class_name(dominant), f"Sustento: {support} observaciones.", CARD_COLORS["blue"])
     with k6:
         _metric_card("Ultimo analisis", _fmt_date(latest), "Segun fecha_hora registrada.", CARD_COLORS["slate"])
     with k7:
         _metric_card("Estado evidencia", evidence["status"], "Umbral operativo provisional.", CARD_COLORS["teal"])
     with k8:
-        _metric_card("Registros legacy", str(summary_filtered["legacy"]), "No se atribuyen a menu o turno.", CARD_COLORS["amber"])
+        _metric_card("Sin contexto operativo", str(summary_filtered["legacy"]), "No se atribuyen a menu o turno.", CARD_COLORS["amber"])
 
     st.info(
         "Los umbrales de evidencia son provisionales: "
@@ -281,35 +420,23 @@ def render_dashboard(repository: PredictionCsvRepository | None = None) -> None:
     else:
         st.success(interp)
 
-    food_avg = average_by_food_class(filtered)
-    food_df = pd.DataFrame(
-        [{"Clase": name, "Promedio visual": food_avg[name], "n": stats["n"]} for name in FOOD_CLASSES]
-    )
-    freq = predominant_frequency(filtered)
-    freq_df = pd.DataFrame(
-        [{"Clase predominante": name, "Frecuencia": count} for name, count in freq.items() if count > 0]
-    )
-    daily_df = pd.DataFrame(daily_series(filtered))
-
     g1, g2 = st.columns(2)
     with g1:
-        _render_bar("Promedio por alimento", food_df, "Clase", "Promedio visual", "Area visual promedio (%)")
+        _render_food_chart(filtered)
     with g2:
-        st.markdown("#### Distribucion de clases predominantes")
-        if freq_df.empty:
-            st.info("No hay clases predominantes para mostrar.")
-        elif px is not None:
-            fig = px.bar(freq_df, x="Clase predominante", y="Frecuencia", text="Frecuencia")
-            fig.update_layout(height=320, margin=dict(l=20, r=20, t=24, b=20))
-            st.plotly_chart(fig, use_container_width=True)
-        else:
-            st.bar_chart(freq_df.set_index("Clase predominante")["Frecuencia"])
+        _render_distribution(filtered)
 
     g3, g4 = st.columns(2)
     with g3:
-        _render_line("Tendencia diaria del residuo visual", daily_df)
+        _render_trend(filtered)
     with g4:
         _render_period_comparison(filtered)
+
+    g5, g6 = st.columns(2)
+    with g5:
+        _render_group_average("Promedio por menu", filtered, "menu")
+    with g6:
+        _render_group_average("Promedio por turno", filtered, "turno")
 
     with st.expander("Detalle descriptivo"):
         detail = pd.DataFrame(
@@ -324,4 +451,4 @@ def render_dashboard(repository: PredictionCsvRepository | None = None) -> None:
                 {"Metrica": "cuartil 3", "Valor": stats["q3"]},
             ]
         )
-        st.dataframe(detail, hide_index=True, use_container_width=True)
+        st.dataframe(detail, hide_index=True, width="stretch")
