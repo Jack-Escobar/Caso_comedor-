@@ -25,7 +25,7 @@ env/
 ENV/
 .env
 *.env
-
+.venv_respaldo/
 # Jupyter Notebooks
 .ipynb_checkpoints/
 *.ipynb
