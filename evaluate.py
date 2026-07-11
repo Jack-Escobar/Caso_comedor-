@@ -33,6 +33,55 @@ from src.metrics import compute_all_metrics, logits_to_preds, dpa_score, iou_sco
 from src.utils import load_checkpoint, visualize_predictions, mask_to_rgb, denormalize
 
 
+RESIDUE_DENOMINATOR = (
+    "porcentaje sobre todos los pixeles de la mascara evaluada "
+    "(imagen completa redimensionada a 256x256); no representa gramos ni kilogramos"
+)
+
+
+def get_food_class_indices(
+    class_names: list[str] | None = None,
+    food_classes: list[str] | None = None,
+) -> list[int]:
+    """
+    Devuelve los indices de las clases consideradas residuo alimentario.
+
+    En v2 corresponde a arroz, papa, pollo y salsa. La metrica es area visual
+    relativa a la mascara evaluada, no masa real.
+    """
+    class_names = class_names or config.CLASS_NAMES
+    food_classes = food_classes or config.FOOD_CLASSES
+    food_set = {name.lower() for name in food_classes}
+
+    indices = [
+        idx
+        for idx, name in enumerate(class_names)
+        if name.lower() in food_set
+    ]
+    if not indices:
+        raise ValueError("No se encontraron clases de alimento configuradas.")
+    return indices
+
+
+def compute_visual_residue_pct(mask: torch.Tensor, food_indices: list[int]) -> float:
+    """
+    Calcula la proporcion visual residual como porcentaje de pixeles.
+
+    Denominador: todos los pixeles de la mascara recibida. Si se requiere una
+    region de interes de bandeja/plato, debe aplicarse antes de llamar a esta
+    funcion.
+    """
+    total_pixels = mask.numel()
+    if total_pixels == 0:
+        return 0.0
+
+    food_mask = torch.zeros_like(mask, dtype=torch.bool)
+    for idx in food_indices:
+        food_mask |= (mask == idx)
+
+    return food_mask.sum().item() / total_pixels * 100
+
+
 # ============================================================
 # EVALUACIÓN SOBRE EL CONJUNTO TEST
 # ============================================================
@@ -79,8 +128,9 @@ def evaluate(checkpoint_filename: str = "best_model.pth"):
     per_class_dpa  = np.zeros(config.NUM_CLASSES)
 
     # Para estimar desperdicio (porcentaje de área de comida)
-    waste_pct_preds = []   # % predicho de comida
-    waste_pct_gts   = []   # % real de comida
+    food_indices = get_food_class_indices()
+    waste_pct_preds = []   # % visual predicho de residuo alimentario
+    waste_pct_gts   = []   # % visual real de residuo alimentario
 
     n_batches = len(test_loader)
     vis_done  = False
@@ -113,11 +163,8 @@ def evaluate(checkpoint_filename: str = "best_model.pth"):
                 f"DPA_{config.CLASS_NAMES[c]}", 0.0)
 
         # --- Estimación del porcentaje de desperdicio ---
-        total_pixels = preds.numel()
-        food_class   = 1   # Clase 1 = Comida
-
-        pred_food_pct = (preds == food_class).sum().item() / total_pixels * 100
-        gt_food_pct   = (masks == food_class).sum().item() / total_pixels * 100
+        pred_food_pct = compute_visual_residue_pct(preds, food_indices)
+        gt_food_pct   = compute_visual_residue_pct(masks, food_indices)
         waste_pct_preds.append(pred_food_pct)
         waste_pct_gts.append(gt_food_pct)
 
@@ -157,6 +204,9 @@ def evaluate(checkpoint_filename: str = "best_model.pth"):
     results["waste_pct_predicted"] = mean_waste_pred
     results["waste_pct_ground_truth"] = mean_waste_gt
     results["waste_pct_error_pp"]  = waste_error  # error en puntos porcentuales
+    results["residue_denominator"] = RESIDUE_DENOMINATOR
+    results["food_class_indices"] = food_indices
+    results["food_class_names"] = [config.CLASS_NAMES[i] for i in food_indices]
 
     # ---- Imprimir reporte ----
     print("\n" + "=" * 65)
