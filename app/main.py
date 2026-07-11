@@ -24,8 +24,8 @@ from app.inference import (
     list_checkpoints,
     load_metadata,
 )
-from app.data import PredictionCsvRepository
 from app.views.dashboard import render_dashboard
+from app.views.history import render_history
 from app.views.new_analysis import render_new_analysis
 
 # ============================================================
@@ -261,117 +261,7 @@ with tab_inference:
     )
 
 with tab_history:
-    st.markdown("#### 📋 Registro Histórico de Capturas Automáticas")
-
-    hist_path = config.PREDICTIONS_LOG_CSV
-    history_repository = PredictionCsvRepository(hist_path)
-    try:
-        history_records = history_repository.export_records()
-    except Exception as exc:
-        st.error(f"No se pudo leer el historial de capturas: {exc}")
-        history_records = []
-
-    if not history_records:
-        st.info(
-            "Aún no hay capturas registradas. "
-            "Usa el modo **🤖 Captura Automática** en la cámara local para comenzar."
-        )
-    else:
-        df_hist = pd.DataFrame(history_records)
-        df_hist["fecha_hora"] = pd.to_datetime(df_hist["fecha_hora"], errors="coerce")
-        df_hist["total_comida_pct"] = pd.to_numeric(
-            df_hist["residuo_visual_total_pct"],
-            errors="coerce",
-        ).fillna(0.0)
-
-        if df_hist.empty:
-            st.info("El archivo de registro existe pero no contiene datos aún.")
-        else:
-            # ── Métricas de resumen ──
-            total_capturas = len(df_hist)
-            avg_comida     = df_hist["total_comida_pct"].mean()
-            max_comida     = df_hist["total_comida_pct"].max()
-            min_comida     = df_hist["total_comida_pct"].min()
-
-            hm1, hm2, hm3, hm4 = st.columns(4)
-            for col, label, val, unit, color in [
-                (hm1, "Total de capturas", total_capturas, "registros", "#60a5fa"),
-                (hm2, "Promedio comida",   f"{avg_comida:.1f}",   "%", "#a78bfa"),
-                (hm3, "Máximo comida",     f"{max_comida:.1f}",   "%", "#ea580c"),
-                (hm4, "Mínimo comida",     f"{min_comida:.1f}",   "%", "#22c55e"),
-            ]:
-                col.markdown(f"""
-                <div class="metric-card">
-                    <div class="label">{label}</div>
-                    <div class="value" style="color:{color}">{val}</div>
-                    <div class="unit">{unit}</div>
-                </div>
-                """, unsafe_allow_html=True)
-
-            st.markdown("---")
-
-            # ── Filtro por rango de fechas ──
-            st.markdown("**Filtrar por fecha:**")
-            date_min = df_hist["fecha_hora"].dt.date.min()
-            date_max = df_hist["fecha_hora"].dt.date.max()
-            fc1, fc2 = st.columns(2)
-            with fc1:
-                fecha_desde = st.date_input("Desde", value=date_min, min_value=date_min, max_value=date_max)
-            with fc2:
-                fecha_hasta = st.date_input("Hasta", value=date_max, min_value=date_min, max_value=date_max)
-
-            mask_dates = (
-                (df_hist["fecha_hora"].dt.date >= fecha_desde) &
-                (df_hist["fecha_hora"].dt.date <= fecha_hasta)
-            )
-            df_filtered = df_hist[mask_dates].copy()
-
-            st.markdown(f"**{len(df_filtered)}** capturas en el rango seleccionado.")
-
-            # ── Tabla de datos ──
-            st.dataframe(
-                df_filtered.sort_values("fecha_hora", ascending=False),
-                use_container_width=True,
-                hide_index=True,
-            )
-
-            # ── Gráfico de evolución de % comida ──
-            if len(df_filtered) > 1:
-                st.markdown("---")
-                st.markdown("#### 📈 Evolución del % de Comida Detectado")
-                fig_h, ax_h = plt.subplots(figsize=(10, 3.5), facecolor="#0f1117")
-                ax_h.set_facecolor("#1a1f35")
-                ax_h.plot(
-                    df_filtered["fecha_hora"],
-                    df_filtered["total_comida_pct"],
-                    color="#a78bfa", linewidth=2, marker="o", markersize=4,
-                )
-                ax_h.axhline(avg_comida, color="#60a5fa", linestyle="--",
-                             linewidth=1.2, alpha=0.7, label=f"Promedio {avg_comida:.1f}%")
-                ax_h.set_ylabel("% Comida", color="#94a3b8", fontsize=9)
-                ax_h.set_xlabel("Fecha / Hora", color="#64748b", fontsize=9)
-                ax_h.tick_params(colors="#94a3b8", axis="both")
-                ax_h.spines["top"].set_visible(False)
-                ax_h.spines["right"].set_visible(False)
-                ax_h.spines["bottom"].set_color("#334155")
-                ax_h.spines["left"].set_color("#334155")
-                ax_h.grid(True, alpha=0.15, color="#334155")
-                ax_h.legend(framealpha=0.2, labelcolor="#cbd5e1", fontsize=9)
-                fig_h.autofmt_xdate()
-                fig_h.tight_layout(pad=1.5)
-                st.pyplot(fig_h)
-                plt.close(fig_h)
-
-            # ── Descarga del CSV ──
-            st.markdown("---")
-            csv_bytes_hist = df_hist.to_csv(index=False).encode("utf-8")
-            st.download_button(
-                "⬇️ Descargar registro completo (.csv)",
-                data=csv_bytes_hist,
-                file_name="registro_predicciones.csv",
-                mime="text/csv",
-            )
-
+    render_history()
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # TAB 3 — CURVAS DE ENTRENAMIENTO
