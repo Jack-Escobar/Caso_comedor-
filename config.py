@@ -75,6 +75,14 @@ CLASS_COLORS = [
 _BACKGROUND = {"fondo", "charola", "plato", "vaso", "background", "fondo/charola"}
 FOOD_CLASSES = [c for c in CLASS_NAMES if c.lower() not in _BACKGROUND]
 
+# ============================================================
+# PARAMETROS OPERATIVOS DE LA INTERFAZ
+# ============================================================
+DEFAULT_CHECKPOINT = "best_model.pth"
+OTHER_OPTION_LABEL = "Otro"
+TURNOS = ["Desayuno", "Almuerzo", "Cena", OTHER_OPTION_LABEL]
+OBSERVACIONES_MAX_LEN = 500
+
 # Pesos de clase para pérdida ponderada (ajustar si hay desbalance severo)
 CLASS_WEIGHTS = [1.0] * NUM_CLASSES
 
