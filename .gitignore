@@ -25,7 +25,7 @@ env/
 ENV/
 .env
 *.env
-
+.venv_respaldo/
 # Jupyter Notebooks
 .ipynb_checkpoints/
 *.ipynb
@@ -71,6 +71,7 @@ dmypy.json
 # Archivos temporales de Windows
 *.tmp
 *.bak
+*.fase1.bak
 Thumbs.db
 
 # Distribución
