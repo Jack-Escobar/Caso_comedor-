@@ -5,6 +5,21 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
 ---
 
+## [2.3.0] — 2026-07-15
+
+### Añadido
+- **Pruebas unitarias (`tests/`)**: Implementación de pruebas automatizadas para la validación del esquema CSV, cálculo de estadísticas del dashboard y definición de residuos.
+- **Modelo de prueba (`test_model/`)**: Inclusión de un modelo con pesos reducidos para la ejecución rápida de tests (`ecomeal_unet_model.pt`).
+- **Nuevos módulos en `app/`**:
+  - `data/`: Gestión centralizada de esquemas de datos (`schema.py`), repositorios para acceso a datos (`repository.py`) y scripts de migración (`migrations.py`).
+  - `stats/`: Separación y encapsulamiento de la lógica de negocio para estadísticas descriptivas y análisis histórico.
+  - `views/`: Modularización de la interfaz de usuario de Streamlit en vistas independientes (`dashboard.py`, `history.py`, `new_analysis.py`).
+
+### Modificado
+- Refactorización de la aplicación principal para utilizar los nuevos submódulos (`views`, `stats`, `data`), mejorando significativamente la escalabilidad y mantenibilidad del código frontend.
+
+---
+
 ## [2.2.0] — 2026-07-10
 
 ### Añadido
