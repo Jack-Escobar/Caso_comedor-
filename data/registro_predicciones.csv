@@ -3,3 +3,15 @@ legacy-fa18b56c02d46b9e,2026-07-10 13:12:23,No registrado,No registrado,legacy,,
 legacy-610fb0867310911e,2026-07-10 13:14:24,No registrado,No registrado,legacy,,,Smaller U-Net v2 — Comedor UNCP,99.94,0.03,0,0.01,0.02,arroz,0.06,,Registro migrado desde esquema anterior,
 legacy-cd4bbfc9026fb9c3,2026-07-10 13:42:02,No registrado,No registrado,legacy,,,Smaller U-Net v2 — Comedor UNCP,99.47,0.01,0.49,0.02,0.01,papa,0.53,,Registro migrado desde esquema anterior,
 legacy-6eb946f8619308f0,2026-07-10 13:42:31,No registrado,No registrado,legacy,,,Smaller U-Net v2 — Comedor UNCP,99.98,0.01,0,0,0.01,arroz,0.02,,Registro migrado desde esquema anterior,
+aa497e63-93de-4471-895a-498e66c1430e,2026-07-15 00:51:18,estofado de pollo,Almuerzo,opencv_auto,opencv_auto-0d4d71c30438,best_model.pth,2.0,99.86,0.11,0.02,0,0.01,arroz,0.14,,,2026-07-15T05:51:18Z
+1baa5cf0-bed7-4258-b167-8ebb731ae6d8,2026-07-15 00:52:11,estofado de pollo,Almuerzo,opencv_auto,opencv_auto-1335e28a6a94,best_model.pth,2.0,98.95,0.16,0.83,0.03,0.03,papa,1.05,,,2026-07-15T05:52:11Z
+0865f619-7d68-4b96-a079-bed97bd8fef7,2026-07-15 00:53:06,estofado de pollo,Almuerzo,opencv_auto,opencv_auto-22e177eaa9ed,best_model.pth,2.0,99.58,0.05,0.29,0.04,0.04,papa,0.42,,,2026-07-15T05:53:06Z
+9c856491-3c89-4922-ae9f-de875c6f7926,2026-07-15 00:53:47,estofado de pollo,Almuerzo,opencv_auto,opencv_auto-fd24d9a5a024,best_model.pth,2.0,99.51,0.16,0.13,0.1,0.11,arroz,0.5,,,2026-07-15T05:53:47Z
+24a0b177-f811-4e6a-83df-7f3ef1cd1513,2026-07-15 00:55:29,estofado de pollo,Desayuno,opencv_auto,opencv_auto-95613df3256c,best_model_v1.pth,1.0,0,0,0,0,0,sin_residuo_detectado,1.15,,,2026-07-15T05:55:29Z
+00d74d67-3ea1-4b0f-975d-945aa24dad11,2026-07-15 00:57:14,estofado de pollo,Desayuno,opencv_auto,opencv_auto-f2254a42fdd3,best_model_v1.pth,1.0,0,0,0,0,0,sin_residuo_detectado,0.26,,,2026-07-15T05:57:14Z
+669efee9-633d-4669-8521-0a6a2f6187bf,2026-07-15 01:51:31,estofado de pollo,Almuerzo,opencv_auto,opencv_auto-f57b0444f4f7,best_model.pth,2.0,96.15,0.03,3.34,0.43,0.04,papa,3.84,,,2026-07-15T06:51:31Z
+89c661c3-762a-46fe-a921-2dc1a7ed9c4b,2026-07-15 01:51:43,estofado de pollo,Almuerzo,opencv_auto,opencv_auto-7855d6f153c3,best_model.pth,2.0,99.99,0,0.01,0,0,papa,0.01,,,2026-07-15T06:51:43Z
+ea0770fc-a569-462a-9613-338937aca040,2026-07-15 01:52:08,estofado de pollo,Almuerzo,opencv_auto,opencv_auto-6ef9db897524,best_model.pth,2.0,99.68,0,0.31,0,0,papa,0.31,,,2026-07-15T06:52:08Z
+e85efb86-1344-42a8-b85e-a77f270eddb3,2026-07-15 01:52:39,estofado de pollo,Almuerzo,opencv_auto,opencv_auto-1513df682cbc,best_model.pth,2.0,90.59,4.75,2.5,1.98,0.18,arroz,9.41,,,2026-07-15T06:52:39Z
+2b37b8d5-8958-4d7e-ab96-90ef6c0c9af8,2026-07-15 01:52:56,estofado de pollo,Almuerzo,opencv_auto,opencv_auto-08e9cf4eb6bc,best_model.pth,2.0,100,0,0,0,0,sin_residuo_detectado,0,,,2026-07-15T06:52:56Z
+52991395-7ace-4b41-8a30-28e6552df602,2026-07-15 01:53:11,estofado de pollo,Almuerzo,opencv_auto,opencv_auto-11d57aa4db71,best_model.pth,2.0,98.55,0.07,0.3,1.06,0.03,pollo,1.46,,,2026-07-15T06:53:11Z

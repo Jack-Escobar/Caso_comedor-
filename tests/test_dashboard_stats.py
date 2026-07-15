@@ -34,6 +34,11 @@ from app.stats.descriptive import (
     trend_summary,
 )
 
+try:
+    import plotly.express as px
+except ModuleNotFoundError:
+    px = None
+
 
 def row(
     idx,
@@ -174,6 +179,7 @@ class DashboardStatsTests(unittest.TestCase):
         self.assertEqual([item["fecha_label"] for item in series], ["10 jul.", "11 jul."])
         self.assertTrue(all(":" not in item["fecha_label"] for item in series))
 
+    @unittest.skipIf(px is None, "Plotly not installed")
     def test_trend_figure_uses_categorical_axis_without_hours(self):
         data = __import__("pandas").DataFrame(daily_series(self.records()))
         fig = _build_trend_figure(data)
@@ -328,6 +334,7 @@ class DashboardStatsTests(unittest.TestCase):
         self.assertEqual([item["clase"] for item in rows], ["papa", "pollo", "arroz", "salsa"])
         self.assertNotIn("fondo", [item["clase"] for item in rows])
 
+    @unittest.skipIf(px is None, "Plotly not installed")
     def test_food_average_chart_uses_distinct_configured_colors(self):
         data = _food_average_dataframe(self.records())
         fig = _build_bar_figure(

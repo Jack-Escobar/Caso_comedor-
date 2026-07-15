@@ -32,7 +32,7 @@ SOURCE_LABELS = {
     SOURCE_CAMERA_INPUT: "Tomar fotografia",
     SOURCE_OPENCV_MANUAL: "Camara OpenCV - captura manual",
     SOURCE_OPENCV_AUTO: "Camara OpenCV - captura automatica",
-    SOURCE_OPENCV_CONTINUOUS: "Camara OpenCV - frame actual",
+    SOURCE_OPENCV_CONTINUOUS: "Camara OpenCV - inferencia continua",
 }
 STATE_PREFIX = "new_analysis_"
 RESULT_STATE_KEYS = (
@@ -404,44 +404,112 @@ def _render_camera_input(checkpoint: str, meta: dict[str, Any]) -> None:
         _process_and_store_image(pil_image, SOURCE_CAMERA_INPUT, checkpoint, meta)
 
 
-def _capture_opencv_frame(camera_index: int) -> tuple[np.ndarray | None, str | None]:
+def _render_opencv_manual(camera_index: int, checkpoint: str, meta: dict[str, Any]) -> None:
+    """Modo manual: vista previa en vivo hasta que el usuario presiona Capturar."""
     import cv2
 
+    active = st.toggle("Encender camara (vista previa)", key=f"{STATE_PREFIX}manual_toggle")
+    
+    if not active:
+        st.caption("Active la camara para ver la vista previa antes de capturar.")
+        return
+
+    # El boton debe renderizarse ANTES y FUERA del bucle infinito para no generar DuplicateElementKey
+    capture_clicked = st.button("Tomar captura", key=f"{STATE_PREFIX}manual_capture_btn")
+    frame_placeholder = st.empty()
+
     cap = cv2.VideoCapture(int(camera_index))
-    try:
-        if not cap.isOpened():
-            return None, f"No se pudo abrir la camara con indice {camera_index}."
+    if not cap.isOpened():
+        st.error(f"No se pudo abrir la camara con indice {camera_index}.")
+        return
+
+    # Si se hizo clic en capturar, tomamos el frame, cerramos la camara y procesamos.
+    # (Al hacer clic, Streamlit hace rerun, por lo que entra aqui directamente)
+    if capture_clicked:
         ret, frame = cap.read()
-        if not ret:
-            return None, "No se pudo leer un frame de la camara."
-        return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), None
+        cap.release()
+        if ret:
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            _process_and_store_image(Image.fromarray(rgb), SOURCE_OPENCV_MANUAL, checkpoint, meta)
+        else:
+            st.warning("No se pudo leer un frame.")
+        return
+
+    # Bucle infinito para vista previa
+    try:
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                st.warning("No se pudo leer un frame.")
+                break
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            frame_placeholder.image(rgb, channels="RGB", use_container_width=True)
     finally:
         cap.release()
 
 
-def _render_opencv_manual(camera_index: int, checkpoint: str, meta: dict[str, Any], source: str) -> None:
-    label = "Analizar frame actual" if source == SOURCE_OPENCV_CONTINUOUS else "Capturar y analizar"
-    if st.button(label, key=f"{STATE_PREFIX}{source}_capture"):
-        frame_rgb, error = _capture_opencv_frame(camera_index)
-        if error:
-            st.error(error)
-            return
-        _process_and_store_image(Image.fromarray(frame_rgb), source, checkpoint, meta)
+def _render_opencv_continuous(camera_index: int, checkpoint: str, meta: dict[str, Any]) -> None:
+    """Modo continuo: inferencia del modelo sobre cada frame como video en tiempo real."""
+    import cv2
+
+    active = st.toggle("Iniciar inferencia de video", key=f"{STATE_PREFIX}continuous_toggle")
+    frame_placeholder = st.empty()
+    status_placeholder = st.empty()
+
+    if not active:
+        frame_placeholder.caption("Active el video para iniciar la inferencia continua frame a frame.")
+        return
+
+    cap = cv2.VideoCapture(int(camera_index))
+    if not cap.isOpened():
+        st.error(f"No se pudo abrir la camara con indice {camera_index}.")
+        return
+
+    try:
+        model_obj = None
+        frame_count = 0
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                st.warning("No se pudo leer un frame.")
+                break
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            pil_img = Image.fromarray(rgb)
+            output, error = run_inference_safely(pil_img, checkpoint, meta)
+            frame_count += 1
+            if error:
+                status_placeholder.error(error)
+                frame_placeholder.image(rgb, channels="RGB", use_container_width=True)
+            else:
+                col1, col2 = frame_placeholder.columns(2)
+                col1.image(rgb, caption="Frame en vivo", use_container_width=True)
+                col2.image(output["overlay"], caption="Segmentacion", use_container_width=True)
+                pct = output["stats"].get("pct_comida", 0)
+                status_placeholder.caption(f"Frame #{frame_count} — Residuo visual: {pct:.1f}%")
+    finally:
+        cap.release()
 
 
 def _render_opencv_auto(
     camera_index: int,
     checkpoint: str,
     meta: dict[str, Any],
+    repository: "PredictionCsvRepository | None" = None,
+    context: "AnalysisContext | None" = None,
     detector_config: dict[str, Any] | None = None,
 ) -> None:
+    """Modo automatico manos libres: detecta, captura, guarda en CSV y reinicia el ciclo."""
     import cv2
+    from pathlib import Path
 
-    detector_config = detector_config or {}
-    max_frames = st.slider("Frames maximos de espera", min_value=30, max_value=300, value=150, step=30)
-    if not st.button("Iniciar captura automatica", key=f"{STATE_PREFIX}opencv_auto_start"):
+    if context is None:
+        st.error("Seleccione un Menu y Turno validos antes de iniciar la captura automatica (son obligatorios para el guardado automatico).")
         return
 
+    if repository is None:
+        repository = PredictionCsvRepository(Path(config.PREDICTIONS_LOG_CSV))
+
+    detector_config = detector_config or {}
     detector = TrayDetector(
         hsv_lower=detector_config.get("hsv_lower", config.TRAY_HSV_LOWER),
         hsv_upper=detector_config.get("hsv_upper", config.TRAY_HSV_UPPER),
@@ -452,27 +520,83 @@ def _render_opencv_auto(
         aspect_expected=detector_config.get("aspect_expected", config.TRAY_EXPECTED_ASPECT),
         aspect_tol=detector_config.get("aspect_tol", config.TRAY_ASPECT_TOL),
     )
+
+    active = st.toggle("Iniciar escaner automatico", key=f"{STATE_PREFIX}auto_toggle")
+    preview_ph = st.empty()
+    status_ph = st.empty()
+    result_ph = st.empty()
+    counter_ph = st.empty()
+
+    if not active:
+        preview_ph.caption("Active el escaner para iniciar la deteccion automatica de charolas.")
+        return
+
     cap = cv2.VideoCapture(int(camera_index))
+    if not cap.isOpened():
+        st.error(f"No se pudo abrir la camara con indice {camera_index}.")
+        return
+
+    tray_state = TrayState.WAITING
+    captures_done = 0
+    absent_frames = 0
+    absent_required = detector_config.get("absent_frames_required", config.TRAY_ABSENT_FRAMES_REQUIRED)
+
     try:
-        if not cap.isOpened():
-            st.error(f"No se pudo abrir la camara con indice {camera_index}.")
-            return
-        status = st.empty()
-        preview = st.empty()
-        state = TrayState.WAITING
-        for frame_number in range(max_frames):
+        while True:
             ret, frame = cap.read()
             if not ret:
-                st.warning("No se pudo leer el frame de la camara.")
-                return
-            _tray_present, capture_ready, annotated = detector.process_frame(frame, state)
-            preview.image(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB), channels="RGB", use_container_width=True)
-            status.caption(f"Buscando charola estable... frame {frame_number + 1}/{max_frames}")
-            if capture_ready:
-                clean_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                _process_and_store_image(Image.fromarray(clean_rgb), SOURCE_OPENCV_AUTO, checkpoint, meta)
-                return
-        st.warning("No se obtuvo una captura estable dentro del limite configurado.")
+                status_ph.warning("No se pudo leer el frame de la camara.")
+                break
+
+            _tray_present, capture_ready, annotated = detector.process_frame(frame, tray_state)
+            preview_ph.image(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB), channels="RGB", use_container_width=True)
+            counter_ph.caption(f"Registros guardados en esta sesion: {captures_done}")
+
+            # ── Estado WAITING / STABILIZING ──
+            if tray_state in (TrayState.WAITING, TrayState.STABILIZING):
+                status_ph.info("Esperando charola estable...")
+                if capture_ready:
+                    # Capturar, inferir y guardar silenciosamente
+                    clean_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                    pil_img = Image.fromarray(clean_rgb)
+                    output, error = run_inference_safely(pil_img, checkpoint, meta)
+                    if error:
+                        status_ph.error(f"Error en inferencia: {error}")
+                    else:
+                        sig = image_signature(pil_img)
+                        img_id = make_image_id(SOURCE_OPENCV_AUTO, sig)
+                        try:
+                            row = repository.append_prediction(
+                                stats=output["stats"],
+                                meta=meta,
+                                checkpoint=checkpoint,
+                                menu=context.menu,
+                                turno=context.turno,
+                                fuente_imagen=SOURCE_OPENCV_AUTO,
+                                imagen_id=img_id,
+                                observaciones=context.observaciones,
+                            )
+                            captures_done += 1
+                            pct = output["stats"].get("pct_comida", 0)
+                            result_ph.success(f"✓ Registro #{captures_done} guardado — ID: {row['id']} | Residuo: {pct:.1f}%")
+                        except Exception as exc:
+                            result_ph.error(f"No se pudo guardar: {exc}")
+                    tray_state = TrayState.REMOVING
+                    absent_frames = 0
+                    detector.reset()
+
+            # ── Estado REMOVING — esperar a que retiren la charola ──
+            elif tray_state == TrayState.REMOVING:
+                status_ph.warning("✓ Capturado — Retire la charola para continuar...")
+                if not _tray_present:
+                    absent_frames += 1
+                else:
+                    absent_frames = 0
+                if absent_frames >= absent_required:
+                    tray_state = TrayState.WAITING
+                    absent_frames = 0
+                    result_ph.empty()
+                    status_ph.info("Charola retirada — listo para la siguiente.")
     finally:
         cap.release()
 
@@ -588,9 +712,11 @@ def render_new_analysis(
     elif source == SOURCE_CAMERA_INPUT:
         _render_camera_input(selected_ckpt, meta)
     elif source == SOURCE_OPENCV_AUTO:
-        _render_opencv_auto(int(camera_index), selected_ckpt, meta, detector_config)
-    elif source in (SOURCE_OPENCV_MANUAL, SOURCE_OPENCV_CONTINUOUS):
-        _render_opencv_manual(int(camera_index), selected_ckpt, meta, source)
+        _render_opencv_auto(int(camera_index), selected_ckpt, meta, repository, context, detector_config)
+    elif source == SOURCE_OPENCV_MANUAL:
+        _render_opencv_manual(int(camera_index), selected_ckpt, meta)
+    elif source == SOURCE_OPENCV_CONTINUOUS:
+        _render_opencv_continuous(int(camera_index), selected_ckpt, meta)
 
     error = st.session_state.get(f"{STATE_PREFIX}error")
     if error:

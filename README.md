@@ -111,7 +111,13 @@ Caso_comedor_U/
 ├── app/                        # 🌐  Aplicación web Streamlit dinámica
 │   ├── main.py                 #     Interfaz principal adaptativa (5 pestañas)
 │   ├── inference.py            #     Carga del modelo, metadatos y preprocesamiento
-│   └── detector.py             #     Clase TrayDetector para captura automática y estabilidad
+│   ├── detector.py             #     Clase TrayDetector para captura automática y estabilidad
+│   ├── data/                   #     Gestión de esquemas, migraciones y repositorios de datos
+│   ├── stats/                  #     Lógica de cálculo estadístico y análisis histórico
+│   └── views/                  #     Vistas modulares de la interfaz (dashboard, historial, etc.)
+│
+├── tests/                      # 🧪  Pruebas unitarias (esquemas, estadísticas, repositorios)
+├── test_model/                 # 🤖  Pesos de modelo para entorno de pruebas
 │
 ├── docs/                       # 📚  Documentación adicional
 │   └── analisis_viabilidad.md  #     Análisis de viabilidad técnica
