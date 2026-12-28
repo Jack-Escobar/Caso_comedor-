@@ -176,8 +176,8 @@ Caso_comedor_U/
 ### 1. Clonar el repositorio
 
 ```bash
-git clone https://github.com/<tu-usuario>/Caso_comedor_U.git
-cd Caso_comedor_U
+git clone https://github.com/Jack-Escobar/Caso_comedor-.git
+cd Caso_comedor-
 ```
 
 ### 2. Crear y activar entorno virtual
